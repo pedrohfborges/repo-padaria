@@ -1,359 +1,711 @@
-
-import React, { useState, useEffect } from 'react';
-import { Company, Order, OrderItem, Product } from '../types';
+import React, { useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
+import { Company, OrderItem, Product, SystemSettings } from '../types';
 import Card from './common/Card';
 import Button from './common/Button';
-import { CheckCircleIcon, CalendarDaysIcon, PaperAirplaneIcon, TrashIcon, PencilSquareIcon, XMarkIcon, PlusIcon, ArrowPathIcon, SunIcon, MoonIcon } from './Icons';
-import { getTomorrowRecurringPJOrders, QueueItem, getTomorrowDateStr } from '../src/services/orderService';
-
-/**
- * ==============================================================================
- * DOCUMENTAÇÃO DE NEGÓCIO - CONFERÊNCIA DE PEDIDOS RECORRENTES (PJ)
- * ==============================================================================
- * 
- * 1. FLUXO DE TRABALHO:
- *    - Esta aba funciona como uma "API de Produção" que consolida todos os
- *      pedidos de clientes CNPJ (PJ) que possuem agendamento ativo.
- *    - O foco é o fechamento da produção de AMANHÃ para lançamento no histórico.
- * 
- * 2. REGRAS DE EXIBIÇÃO:
- *    - Apenas Clientes PJ.
- *    - Apenas com 'orderScheduling' = true.
- *    - Data fixa: Amanhã (conforme solicitado pelo usuário).
- * 
- * 3. AÇÕES:
- *    - Editar: Permite ajustar quantidades antes de oficializar.
- *    - Confirmar: Move o pedido do estado 'pendente/previsão' para o histórico
- *      do cliente como 'confirmado'.
- * ==============================================================================
- */
-
-const EditOrderModal = ({ order, products, onSave, onClose }: any) => {
-  const [items, setItems] = useState<Omit<OrderItem, 'id'>[]>(
-    order.order.items.map((it: any) => ({ productName: it.productName, quantity: it.quantity }))
-  );
-
-  const handleItemChange = (index: number, field: 'productName' | 'quantity', value: any) => {
-    const newItems = [...items];
-    if (field === 'quantity') {
-      newItems[index].quantity = Math.max(1, Number(value));
-    } else {
-      newItems[index].productName = value;
-    }
-    setItems(newItems);
-  };
-
-  const addItem = () => setItems([...items, { productName: '', quantity: 1 }]);
-  const removeItem = (index: number) => setItems(items.filter((_, i) => i !== index));
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const validItems = items.filter(it => it.productName !== '');
-    if (validItems.length === 0) return;
-    onSave(validItems);
-    onClose();
-  };
-
-  return (
-    <div className="fixed inset-0 bg-amber-900/20 z-50 flex items-center justify-center p-4 backdrop-blur-[2px] animate-fade-in">
-      <Card className="w-full max-w-md shadow-xl border-none rounded-xl overflow-hidden">
-        <div className="p-4 border-b border-orange-50 flex justify-between items-center bg-white">
-          <div className="flex items-center gap-2">
-            <img src={order.company.logoUrl} className="h-8 w-8 rounded-lg object-cover" />
-            <h3 className="text-sm font-black text-amber-900 uppercase tracking-tight">Editar Pedido</h3>
-          </div>
-          <button onClick={onClose} className="text-amber-400 hover:text-amber-600"><XMarkIcon className="h-5 w-5" /></button>
-        </div>
-        <form onSubmit={handleSubmit} className="p-4 space-y-4 bg-white max-h-[70vh] overflow-y-auto">
-          <div className="space-y-2">
-            {items.map((item, index) => (
-              <div key={index} className="flex gap-2 items-end">
-                <div className="flex-1">
-                  <select 
-                    value={item.productName} 
-                    onChange={e => handleItemChange(index, 'productName', e.target.value)}
-                    className="w-full px-2 py-1.5 bg-orange-50/30 border border-orange-100 rounded-lg text-xs font-bold text-amber-900 outline-none focus:ring-1 focus:ring-orange-500"
-                  >
-                    <option value="">Produto...</option>
-                    {products.map((p: any) => <option key={p.id} value={p.name}>{p.name}</option>)}
-                  </select>
-                </div>
-                <div className="w-16">
-                  <input type="number" value={item.quantity} onChange={e => handleItemChange(index, 'quantity', e.target.value)} className="w-full px-2 py-1.5 border border-orange-100 rounded-lg text-center font-black text-xs text-amber-900 outline-none focus:ring-1 focus:ring-orange-500" />
-                </div>
-                <button type="button" onClick={() => removeItem(index)} className="text-red-300 hover:text-red-500 p-1.5"><TrashIcon className="h-4 w-4" /></button>
-              </div>
-            ))}
-            <button type="button" onClick={addItem} className="text-[10px] font-black text-orange-600 flex items-center gap-1 uppercase tracking-widest hover:text-orange-700 transition-colors"><PlusIcon className="h-3 w-3" /> ADICIONAR ITEM</button>
-          </div>
-          <div className="pt-4 flex gap-2 border-t border-orange-50">
-            <Button type="button" variant="secondary" onClick={onClose} className="flex-1 text-[10px] py-2">Cancelar</Button>
-            <Button type="submit" className="flex-1 text-[10px] py-2">Salvar</Button>
-          </div>
-        </form>
-      </Card>
-    </div>
-  );
-};
+import {
+  getLocalDateString,
+  getProductionOrdersForDate,
+  QueueItem,
+} from '../src/services/orderService';
+import {
+  getEffectiveOrderUnitPrice,
+  getProductGramsPerUnit,
+  getSettingPriceUnit,
+} from '../src/lib/pricing';
+import {
+  CheckCircleIcon,
+  PencilIcon,
+  TrashIcon,
+  PlusIcon,
+  SunIcon,
+  MoonIcon,
+  PrinterIcon,
+  XMarkIcon,
+  ArrowPathIcon,
+} from './Icons';
 
 interface ScheduledConfirmationProps {
   companies: Company[];
   products: Product[];
-  onConfirmAllQueue: (data: { drafts: any[], existing: any[] }) => void;
-  onDeleteOrder: (orderId: string, companyId: string) => void;
-  onAddManualOrder: (order: Omit<Order, 'id'>, companyId: string) => void;
-  period?: 'morning' | 'afternoon';
+  settings: SystemSettings;
+  skippedDrafts: string[];
+  onConfirmOrder: (
+    companyId: string,
+    items: OrderItem[],
+    date: string,
+    period: 'morning' | 'afternoon',
+    existingOrderId?: string
+  ) => void;
+  onUnconfirmOrder: (companyId: string, orderId: string) => void;
+  onDeleteOrder: (
+    companyId: string,
+    orderId: string,
+    period: 'morning' | 'afternoon',
+    date: string,
+    isDraft: boolean
+  ) => void;
 }
 
-const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({ companies, products, onConfirmAllQueue, onDeleteOrder, onAddManualOrder, period }) => {
+const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
+  companies,
+  products,
+  settings,
+  skippedDrafts,
+  onConfirmOrder,
+  onUnconfirmOrder,
+  onDeleteOrder,
+}) => {
+  const [selectedDate, setSelectedDate] = useState<string>(getLocalDateString(0));
+  const [selectedPeriod, setSelectedPeriod] = useState<'morning' | 'afternoon'>('morning');
   const [editingItem, setEditingItem] = useState<QueueItem | null>(null);
-  const [allQueueItems, setAllQueueItems] = useState<QueueItem[]>([]);
-  const [isConfirmExpanded, setIsConfirmExpanded] = useState(false);
+  const [editItems, setEditItems] = useState<{ productName: string; quantity: number }[]>([]);
 
-  // Carrega os dados da "API" (Service)
-  useEffect(() => {
-    let items = getTomorrowRecurringPJOrders(companies);
-    if (period) {
-      items = items.filter(item => item.order.period === period);
-    }
-    setAllQueueItems(items);
-  }, [companies, period]);
+  const [isAdhocOpen, setIsAdhocOpen] = useState(false);
+  const [adhocCompanyId, setAdhocCompanyId] = useState('');
+  const [adhocItems, setAdhocItems] = useState<{ productName: string; quantity: number }[]>([
+    { productName: '', quantity: 10 },
+  ]);
 
-  // Resumo de Produção (Soma de todos os itens da fila)
-  const productionSummary = allQueueItems.reduce((acc: Record<string, number>, item) => {
-    item.order.items.forEach((it: any) => {
-      acc[it.productName] = (acc[it.productName] || 0) + it.quantity;
-    });
-    return acc;
-  }, {});
-
-  const handleConfirmAll = (period?: 'morning' | 'afternoon') => {
-    const filteredItems = period 
-      ? allQueueItems.filter(item => item.order.period === period)
-      : allQueueItems;
-
-    if (filteredItems.length === 0) return;
-    
-    const drafts = filteredItems.filter(i => i.isDraft).map(d => ({ 
-      companyId: d.company.id, 
-      order: { ...d.order, items: d.order.items.map(it => ({ ...it, id: Math.random().toString() })) } 
-    }));
-
-    const existing = filteredItems.filter(i => !i.isDraft).map(p => ({ 
-      companyId: p.company.id, 
-      orderId: p.order.id 
-    }));
-
-    onConfirmAllQueue({ drafts, existing });
-    setIsConfirmExpanded(false);
-  };
-
-  const handleConfirmIndividual = (item: QueueItem) => {
-    onConfirmAllQueue({
-      drafts: item.isDraft ? [{ 
-        companyId: item.company.id, 
-        order: { ...item.order, items: item.order.items.map((it: any) => ({ ...it, id: Math.random().toString() })) } 
-      }] : [],
-      existing: !item.isDraft ? [{ 
-        companyId: item.company.id, 
-        orderId: item.order.id 
-      }] : []
-    });
-  };
-
-  const handleSaveEdit = (newItems: any) => {
-    if (!editingItem) return;
-    if (!editingItem.isDraft) onDeleteOrder(editingItem.order.id, editingItem.company.id);
-    onAddManualOrder({ 
-      date: editingItem.order.date, 
-      items: newItems.map((it: any) => ({ ...it, id: Math.random().toString() })), 
-      status: 'pending' 
-    }, editingItem.company.id);
-  };
-
-  const morningItems = allQueueItems.filter(item => item.order.period === 'morning');
-  const afternoonItems = allQueueItems.filter(item => item.order.period === 'afternoon');
-
-  const renderQueueList = (items: QueueItem[], title: string, period: 'morning' | 'afternoon') => (
-    <div className="flex-1 min-w-0 flex flex-col h-full">
-      <div className={`p-3 border-b flex justify-between items-center ${period === 'morning' ? 'bg-amber-50/50 border-amber-100' : 'bg-orange-50/50 border-orange-100'}`}>
-        <div className="flex items-center gap-2">
-          {period === 'morning' ? <SunIcon className="h-4 w-4 text-amber-600" /> : <MoonIcon className="h-4 w-4 text-orange-600" />}
-          <h3 className="text-[10px] font-black uppercase tracking-widest text-amber-900">{title}</h3>
-          <span className="bg-white px-1.5 py-0.5 rounded text-[8px] font-black text-amber-500 border border-orange-50">{items.length}</span>
-        </div>
-        <Button 
-          onClick={() => handleConfirmAll(period)}
-          disabled={items.length === 0}
-          className={`px-3 py-1 rounded-lg text-[8px] font-black uppercase border-none shadow-sm ${
-            period === 'morning' ? 'bg-amber-500 hover:bg-amber-600' : 'bg-orange-600 hover:bg-orange-700'
-          } text-white`}
-        >
-          Confirmar {period === 'morning' ? 'Manhã' : 'Tarde'}
-        </Button>
-      </div>
-      
-      <div className="divide-y divide-orange-50 flex-1 overflow-y-auto min-h-[200px]">
-        {items.length === 0 ? (
-          <div className="p-8 text-center h-full flex items-center justify-center">
-            <p className="text-[9px] font-bold text-amber-900/20 uppercase tracking-widest">Sem pedidos para este período</p>
-          </div>
-        ) : (
-          items.map((item) => (
-            <div key={item.order.id} className="p-3 hover:bg-orange-50/10 transition-colors group">
-              <div className="flex justify-between items-start mb-2">
-                <div className="flex items-center gap-2">
-                  <img src={item.company.logoUrl} className="h-6 w-6 rounded-md object-cover border border-orange-50" />
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-bold text-amber-900 truncate leading-tight">{item.company.name}</p>
-                    <p className="text-[7px] font-black text-amber-400 uppercase tracking-tighter">{item.company.cnpj || 'PJ'}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button onClick={() => setEditingItem(item)} className="p-1 text-amber-300 hover:text-amber-500"><PencilSquareIcon className="h-3 w-3" /></button>
-                  <button onClick={() => handleConfirmIndividual(item)} className="p-1 text-green-400 hover:text-green-600"><CheckCircleIcon className="h-3.5 w-3.5" /></button>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {item.order.items.map((it: any, idx: number) => (
-                  <div key={idx} className="flex items-center gap-1 bg-white px-1.5 py-0.5 rounded border border-orange-50/50">
-                    <span className="text-[9px] font-black text-amber-900">{it.quantity}</span>
-                    <span className="text-[8px] font-bold text-amber-500 uppercase tracking-tighter">{it.productName}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))
-        )}
-      </div>
-    </div>
+  const queue = useMemo(
+    () =>
+      getProductionOrdersForDate(
+        companies,
+        selectedDate,
+        selectedPeriod,
+        skippedDrafts
+      ),
+    [companies, selectedDate, selectedPeriod, skippedDrafts]
   );
 
-  const tomorrowFormatted = new Date();
-  tomorrowFormatted.setDate(tomorrowFormatted.getDate() + 1);
-  const displayDate = tomorrowFormatted.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' });
+  const buildOrderItemsWithSnapshots = (
+    company: Company,
+    rawItems: { productName: string; quantity: number }[]
+  ): OrderItem[] => {
+    return rawItems
+      .filter((it) => it.productName && it.quantity > 0)
+      .map((it, idx) => {
+        const prod = products.find((p) => p.name === it.productName);
+        const setting = prod
+          ? company.productSettings?.find((s) => s.productId === prod.id)
+          : undefined;
+        const unitPrice = getEffectiveOrderUnitPrice(setting, prod);
+        const priceUnit = getSettingPriceUnit(setting, prod);
+        const grams = getProductGramsPerUnit(prod);
+
+        return {
+          id: `item-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          productName: it.productName,
+          quantity: it.quantity,
+          price: Number(unitPrice.toFixed(4)),
+          billedByWeight: priceUnit === 'KG',
+          kgPrice: priceUnit === 'KG' ? setting?.price || 0 : undefined,
+          gramsPerUnit: grams,
+        };
+      });
+  };
+
+  const productionTotals = useMemo(() => {
+    const map = new Map<string, { units: number; kg: number }>();
+    queue.forEach(({ order }) => {
+      order.items.forEach((it) => {
+        const prod = products.find((p) => p.name === it.productName);
+        const grams = getProductGramsPerUnit(prod);
+        const curr = map.get(it.productName) || { units: 0, kg: 0 };
+        curr.units += it.quantity;
+        curr.kg += (it.quantity * grams) / 1000;
+        map.set(it.productName, curr);
+      });
+    });
+    return Array.from(map.entries()).map(([productName, totals]) => ({
+      productName,
+      ...totals,
+    }));
+  }, [queue, products]);
+
+  const confirmedCount = queue.filter((q) => q.isConfirmed).length;
+
+  const handleOpenEdit = (q: QueueItem) => {
+    setEditingItem(q);
+    setEditItems(
+      q.order.items.map((it) => ({
+        productName: it.productName,
+        quantity: it.quantity,
+      }))
+    );
+  };
+
+  const handleSaveEditAndConfirm = () => {
+    if (!editingItem) return;
+    const finalized = buildOrderItemsWithSnapshots(editingItem.company, editItems);
+    if (finalized.length === 0) return;
+    onConfirmOrder(
+      editingItem.company.id,
+      finalized,
+      selectedDate,
+      selectedPeriod,
+      editingItem.isDraft ? undefined : editingItem.order.id
+    );
+    setEditingItem(null);
+  };
+
+  const handleOpenAdhoc = () => {
+    const firstClient = companies.find((c) => c.type === 'PJ') || companies[0];
+    const firstProd = products[0]?.name || '';
+    setAdhocCompanyId(firstClient?.id || '');
+    setAdhocItems([{ productName: firstProd, quantity: 10 }]);
+    setIsAdhocOpen(true);
+  };
+
+  const handleSaveAdhoc = (e: React.FormEvent) => {
+    e.preventDefault();
+    const company = companies.find((c) => c.id === adhocCompanyId);
+    if (!company) return;
+    const finalized = buildOrderItemsWithSnapshots(company, adhocItems);
+    if (finalized.length === 0) return;
+    onConfirmOrder(company.id, finalized, selectedDate, selectedPeriod);
+    setIsAdhocOpen(false);
+  };
+
+  const handleConfirmAllDrafts = () => {
+    queue
+      .filter((q) => !q.isConfirmed)
+      .forEach((q) => {
+        const finalized = buildOrderItemsWithSnapshots(q.company, q.order.items);
+        if (finalized.length > 0) {
+          onConfirmOrder(
+            q.company.id,
+            finalized,
+            selectedDate,
+            selectedPeriod,
+            q.isDraft ? undefined : q.order.id
+          );
+        }
+      });
+  };
+
+  const formattedDate = new Date(selectedDate + 'T12:00:00Z').toLocaleDateString(
+    'pt-BR',
+    { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }
+  );
 
   return (
-    <div className="space-y-4 animate-fade-in max-w-5xl mx-auto pb-10">
-      {editingItem && <EditOrderModal order={editingItem} products={products} onSave={handleSaveEdit} onClose={() => setEditingItem(null)} />}
-
-      {/* Cabeçalho Minimalista */}
-      <div className="flex flex-col sm:flex-row justify-between items-end border-b border-orange-100 pb-4 gap-4">
-        <div>
-          <h2 className="text-lg font-bold text-amber-900 tracking-tight">
-            Conferência PJ {period === 'morning' ? '(Manhã)' : period === 'afternoon' ? '(Tarde)' : '(Amanhã)'}
-          </h2>
-          <p className="text-[10px] font-bold text-amber-500 uppercase tracking-widest mt-1">
-            Produção de {displayDate}
-          </p>
-        </div>
-        
-        <div className="flex items-center gap-3">
-          <div className="text-right hidden sm:block">
-            <p className="text-[8px] font-bold text-amber-400 uppercase tracking-widest">Total na Fila</p>
-            <p className="text-sm font-black text-amber-900">{allQueueItems.length}</p>
-          </div>
-          
-          {!period && (
-            <Button 
-              onClick={() => setIsConfirmExpanded(!isConfirmExpanded)}
-              disabled={allQueueItems.length === 0}
-              className={`border-none px-6 py-2 rounded-xl text-[10px] uppercase font-black flex items-center gap-2 transition-all duration-300 ${
-                isConfirmExpanded ? 'bg-amber-900 text-white' : 'bg-green-600 hover:bg-green-700 text-white'
-              }`}
-            >
-              {isConfirmExpanded ? 'Fechar Subjanelas' : 'Confirmar pedidos com recorrência'}
-              {isConfirmExpanded ? <XMarkIcon className="h-3 w-3" /> : <ArrowPathIcon className="h-3 w-3" />}
-            </Button>
-          )}
-
-          {period && (
-            <Button 
-              onClick={() => handleConfirmAll(period)}
-              disabled={allQueueItems.length === 0}
-              className="bg-green-600 hover:bg-green-700 text-white border-none px-6 py-2 rounded-xl text-[10px] uppercase font-black flex items-center gap-2"
-            >
-              Confirmar Tudo ({period === 'morning' ? 'Manhã' : 'Tarde'})
-              <CheckCircleIcon className="h-3.5 w-3.5" />
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {/* Resumo de Produção */}
-      {allQueueItems.length > 0 && !isConfirmExpanded && (
-        <div className="bg-orange-50/50 border border-orange-100 rounded-xl p-3 flex flex-wrap gap-4 items-center">
-          <span className="text-[9px] font-black text-orange-600 uppercase tracking-widest border-r border-orange-200 pr-4">Resumo Total:</span>
-          {Object.entries(productionSummary).map(([name, qty]) => (
-            <div key={name} className="flex items-center gap-1.5">
-              <span className="text-[10px] font-black text-amber-900">{qty}</span>
-              <span className="text-[9px] font-bold text-amber-500 uppercase tracking-tighter">{name}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Subjanelas Manhã e Tarde (Aparecem ao clicar na visão geral ou se um período específico for selecionado) */}
-      {isConfirmExpanded || period ? (
-        <div className={`grid grid-cols-1 ${!period ? 'md:grid-cols-2' : ''} gap-4 animate-in slide-in-from-bottom-4 duration-500`}>
-          {(!period || period === 'morning') && (
-            <Card className="rounded-2xl border-orange-100 overflow-hidden shadow-md flex flex-col h-[500px]">
-              {renderQueueList(morningItems, 'Pedidos da Manhã', 'morning')}
-            </Card>
-          )}
-          
-          {(!period || period === 'afternoon') && (
-            <Card className="rounded-2xl border-orange-100 overflow-hidden shadow-md flex flex-col h-[500px]">
-              {renderQueueList(afternoonItems, 'Pedidos da Tarde', 'afternoon')}
-            </Card>
-          )}
-        </div>
-      ) : (
-        /* Tabela Simplificada (Visão Geral) */
-        <div className="bg-white rounded-2xl border border-orange-100 overflow-hidden shadow-sm">
-          <div className="grid grid-cols-12 bg-orange-50/30 border-b border-orange-100 p-3">
-            <div className="col-span-4 text-[9px] font-black text-amber-900/40 uppercase tracking-widest">Cliente</div>
-            <div className="col-span-5 text-[9px] font-black text-amber-900/40 uppercase tracking-widest">Produtos</div>
-            <div className="col-span-3 text-right text-[9px] font-black text-amber-900/40 uppercase tracking-widest">Status</div>
+    <div className="space-y-5 animate-fade-in">
+      <div className="print:hidden space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">
+              Produção & Recorrência
+            </h2>
+            <p className="text-sm text-slate-500">
+              Confira os pedidos programados, ajuste quantidades e confirme o lote do turno.
+            </p>
           </div>
 
-          <div className="divide-y divide-orange-50">
-            {allQueueItems.length === 0 ? (
-              <div className="p-12 text-center">
-                <p className="text-xs font-bold text-amber-900/20 uppercase tracking-widest">Nenhum pedido pendente</p>
-              </div>
-            ) : (
-              allQueueItems.map((item) => (
-                <div key={item.order.id} className="grid grid-cols-12 p-3 items-center hover:bg-orange-50/20 transition-colors">
-                  <div className="col-span-4 flex items-center gap-3">
-                    <img src={item.company.logoUrl} className="h-8 w-8 rounded-lg object-cover border border-orange-100" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-amber-900 truncate">{item.company.name}</p>
-                      <p className="text-[7px] font-black text-amber-400 uppercase">{item.order.period === 'morning' ? 'Manhã' : 'Tarde'}</p>
-                    </div>
-                  </div>
-                  <div className="col-span-5 flex flex-wrap gap-2">
-                    {item.order.items.map((it: any, idx: number) => (
-                      <span key={idx} className="text-[9px] font-bold text-amber-600 uppercase tracking-tighter">
-                        {it.quantity}x {it.productName}
-                      </span>
-                    ))}
-                  </div>
-                  <div className="col-span-3 text-right">
-                    <span className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase ${item.isDraft ? 'bg-amber-100 text-amber-600' : 'bg-green-100 text-green-600'}`}>
-                      {item.isDraft ? 'Previsão' : 'Pendente'}
-                    </span>
-                  </div>
-                </div>
-              ))
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" onClick={handleOpenAdhoc}>
+              <PlusIcon className="h-4 w-4" />
+              Pedido Avulso
+            </Button>
+            <Button variant="secondary" onClick={() => window.print()}>
+              <PrinterIcon className="h-4 w-4" />
+              Imprimir Comprovantes (A4)
+            </Button>
+            {queue.some((q) => !q.isConfirmed) && (
+              <Button onClick={handleConfirmAllDrafts}>
+                <CheckCircleIcon className="h-4 w-4" />
+                Confirmar Todos ({queue.length - confirmedCount})
+              </Button>
             )}
           </div>
         </div>
-      )}
 
-      <p className="text-center text-[10px] font-black text-amber-200 uppercase tracking-widest pt-8 opacity-40">
-        FIM DA LISTA DE PRODUÇÃO PJ
-      </p>
+        <Card className="p-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedDate(getLocalDateString(0))}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                  selectedDate === getLocalDateString(0)
+                    ? 'bg-orange-600 text-white border-orange-600'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                Hoje
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDate(getLocalDateString(1))}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                  selectedDate === getLocalDateString(1)
+                    ? 'bg-orange-600 text-white border-orange-600'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                Amanhã
+              </button>
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 outline-none focus:border-orange-500"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedPeriod('morning')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                  selectedPeriod === 'morning'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <SunIcon className="h-4 w-4 text-amber-400" />
+                Manhã
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedPeriod('afternoon')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                  selectedPeriod === 'afternoon'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <MoonIcon className="h-4 w-4 text-indigo-400" />
+                Tarde
+              </button>
+            </div>
+          </div>
+        </Card>
+
+        {productionTotals.length > 0 && (
+          <Card className="p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Resumo de Produção — {formattedDate} ({selectedPeriod === 'morning' ? 'Manhã' : 'Tarde'})
+              </h3>
+              <span className="text-xs text-slate-500 font-medium">
+                {confirmedCount}/{queue.length} confirmados
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+              {productionTotals.map((tot) => (
+                <div
+                  key={tot.productName}
+                  className="p-3 rounded-lg bg-slate-50 border border-slate-200/80"
+                >
+                  <p className="text-xs font-medium text-slate-600 truncate">
+                    {tot.productName}
+                  </p>
+                  <p className="text-lg font-bold text-slate-900 font-mono tabular-nums mt-0.5">
+                    {tot.units} un
+                  </p>
+                  <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                    {tot.kg.toFixed(3)} kg
+                  </p>
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
+
+        <div className="space-y-3">
+          {queue.length > 0 ? (
+            queue.map((q) => {
+              const itemsSnapshot = buildOrderItemsWithSnapshots(
+                q.company,
+                q.order.items
+              );
+              const orderTotal = itemsSnapshot.reduce(
+                (acc, it) => acc + it.quantity * it.price,
+                0
+              );
+
+              return (
+                <Card
+                  key={q.order.id}
+                  className={`p-4 transition-colors ${
+                    q.isConfirmed ? 'border-emerald-200 bg-emerald-50/20' : ''
+                  }`}
+                >
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <h4 className="text-sm font-bold text-slate-900">
+                          {q.company.name}
+                        </h4>
+                        <span
+                          className={`text-xs font-medium ${
+                            q.isConfirmed ? 'text-emerald-700' : 'text-amber-600'
+                          }`}
+                        >
+                          {q.isConfirmed ? '● Confirmado' : '○ Aguardando confirmação'}
+                        </span>
+                        {q.company.isRouteCustomer && (
+                          <span className="text-xs text-slate-500">· Rota</span>
+                        )}
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600">
+                        {q.order.items.map((it, idx) => (
+                          <span key={idx}>
+                            <strong className="text-slate-800">{it.productName}:</strong>{' '}
+                            <span className="font-mono tabular-nums">{it.quantity} un</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 shrink-0">
+                      <div className="text-right mr-2">
+                        <p className="text-[11px] text-slate-400">Valor estimado</p>
+                        <p className="text-sm font-bold text-slate-900 font-mono tabular-nums">
+                          {orderTotal.toLocaleString('pt-BR', {
+                            style: 'currency',
+                            currency: 'BRL',
+                          })}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(q)}
+                        className="p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer"
+                        title="Editar quantidades"
+                      >
+                        <PencilIcon className="h-4 w-4" />
+                      </button>
+
+                      {q.isConfirmed ? (
+                        <Button
+                          variant="secondary"
+                          className="px-3 py-1.5 text-xs"
+                          onClick={() => onUnconfirmOrder(q.company.id, q.order.id)}
+                        >
+                          <ArrowPathIcon className="h-3.5 w-3.5" />
+                          Reabrir
+                        </Button>
+                      ) : (
+                        <Button
+                          className="px-3 py-1.5 text-xs"
+                          onClick={() =>
+                            onConfirmOrder(
+                              q.company.id,
+                              itemsSnapshot,
+                              selectedDate,
+                              selectedPeriod,
+                              q.isDraft ? undefined : q.order.id
+                            )
+                          }
+                        >
+                          <CheckCircleIcon className="h-3.5 w-3.5" />
+                          Confirmar
+                        </Button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onDeleteOrder(
+                            q.company.id,
+                            q.order.id,
+                            selectedPeriod,
+                            selectedDate,
+                            q.isDraft
+                          )
+                        }
+                        className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                        title="Remover da fila"
+                      >
+                        <TrashIcon className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                </Card>
+              );
+            })
+          ) : (
+            <Card className="p-10 text-center">
+              <p className="text-sm text-slate-500">
+                Nenhum pedido programado para esta data e turno.
+              </p>
+            </Card>
+          )}
+        </div>
+      </div>
+
+      {/* Layout de Impressão A4 (2 colunas) */}
+      <div className="hidden print:grid print:grid-cols-2 gap-4 text-black">
+        {queue.map((q) => {
+          const itemsSnapshot = buildOrderItemsWithSnapshots(q.company, q.order.items);
+          const orderTotal = itemsSnapshot.reduce(
+            (acc, it) => acc + it.quantity * it.price,
+            0
+          );
+          return (
+            <div
+              key={`print-${q.order.id}`}
+              className="border border-slate-400 p-3 rounded text-xs break-inside-avoid"
+            >
+              <div className="border-b border-slate-300 pb-1.5 mb-2 flex justify-between">
+                <div>
+                  <p className="font-bold uppercase">{settings.companyName}</p>
+                  <p className="font-semibold text-sm">{q.company.name}</p>
+                </div>
+                <div className="text-right">
+                  <p>{selectedDate.split('-').reverse().join('/')}</p>
+                  <p>{selectedPeriod === 'morning' ? 'Manhã' : 'Tarde'}</p>
+                </div>
+              </div>
+              <table className="w-full text-xs">
+                <tbody>
+                  {itemsSnapshot.map((it, idx) => (
+                    <tr key={idx} className="border-b border-slate-200">
+                      <td className="py-1">{it.productName}</td>
+                      <td className="py-1 text-right font-mono">{it.quantity} un</td>
+                      <td className="py-1 text-right font-mono">
+                        {(it.quantity * it.price).toLocaleString('pt-BR', {
+                          style: 'currency',
+                          currency: 'BRL',
+                        })}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="mt-2 pt-1.5 flex justify-between font-bold">
+                <span>Total</span>
+                <span className="font-mono">
+                  {orderTotal.toLocaleString('pt-BR', {
+                    style: 'currency',
+                    currency: 'BRL',
+                  })}
+                </span>
+              </div>
+              <div className="mt-5 pt-2 border-t border-dashed border-slate-400 text-[10px] text-center">
+                Assinatura do Recebedor
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Modal Editar Quantidades */}
+      {editingItem &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4"
+            onClick={() => setEditingItem(null)}
+          >
+            <div
+              className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Ajustar Pedido — {editingItem.company.name}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {formattedDate} · {selectedPeriod === 'morning' ? 'Manhã' : 'Tarde'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingItem(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <XMarkIcon className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-3 max-h-[60vh] overflow-y-auto">
+                {editItems.map((it, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <select
+                      value={it.productName}
+                      onChange={(e) => {
+                        const copy = [...editItems];
+                        copy[idx].productName = e.target.value;
+                        setEditItems(copy);
+                      }}
+                      className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:border-orange-500"
+                    >
+                      <option value="">Selecione...</option>
+                      {products.map((p) => (
+                        <option key={p.id} value={p.name}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min={1}
+                      value={it.quantity}
+                      onChange={(e) => {
+                        const copy = [...editItems];
+                        copy[idx].quantity = Math.max(1, Number(e.target.value) || 1);
+                        setEditItems(copy);
+                      }}
+                      className="w-24 px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono text-right outline-none focus:border-orange-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditItems(editItems.filter((_, i) => i !== idx))
+                      }
+                      className="p-2 text-slate-400 hover:text-red-600 cursor-pointer"
+                    >
+                      <TrashIcon className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditItems([
+                      ...editItems,
+                      { productName: products[0]?.name || '', quantity: 10 },
+                    ])
+                  }
+                  className="text-xs font-medium text-orange-700 hover:underline cursor-pointer"
+                >
+                  + Adicionar produto
+                </button>
+              </div>
+
+              <div className="px-6 py-4 border-t border-slate-200 flex justify-end gap-2 bg-slate-50">
+                <Button variant="secondary" onClick={() => setEditingItem(null)}>
+                  Cancelar
+                </Button>
+                <Button onClick={handleSaveEditAndConfirm}>
+                  Salvar e Confirmar
+                </Button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Modal Pedido Avulso */}
+      {isAdhocOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4"
+            onClick={() => setIsAdhocOpen(false)}
+          >
+            <div
+              className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                <h3 className="text-base font-bold text-slate-900">
+                  Lançar Pedido na Fila
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setIsAdhocOpen(false)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <XMarkIcon className="h-5 w-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveAdhoc} className="p-6 space-y-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                    Cliente
+                  </label>
+                  <select
+                    value={adhocCompanyId}
+                    onChange={(e) => setAdhocCompanyId(e.target.value)}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:border-orange-500"
+                    required
+                  >
+                    {companies.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-2 max-h-56 overflow-y-auto">
+                  {adhocItems.map((it, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <select
+                        value={it.productName}
+                        onChange={(e) => {
+                          const copy = [...adhocItems];
+                          copy[idx].productName = e.target.value;
+                          setAdhocItems(copy);
+                        }}
+                        className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:border-orange-500"
+                      >
+                        {products.map((p) => (
+                          <option key={p.id} value={p.name}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        min={1}
+                        value={it.quantity}
+                        onChange={(e) => {
+                          const copy = [...adhocItems];
+                          copy[idx].quantity = Math.max(1, Number(e.target.value) || 1);
+                          setAdhocItems(copy);
+                        }}
+                        className="w-24 px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono text-right outline-none focus:border-orange-500"
+                      />
+                      {adhocItems.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAdhocItems(adhocItems.filter((_, i) => i !== idx))
+                          }
+                          className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                        >
+                          <TrashIcon className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAdhocItems([
+                        ...adhocItems,
+                        { productName: products[0]?.name || '', quantity: 10 },
+                      ])
+                    }
+                    className="text-xs font-medium text-orange-700 hover:underline cursor-pointer"
+                  >
+                    + Adicionar item
+                  </button>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setIsAdhocOpen(false)}
+                  >
+                    Cancelar
+                  </Button>
+                  <Button type="submit">Adicionar e Confirmar</Button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

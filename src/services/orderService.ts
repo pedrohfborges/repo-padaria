@@ -1,115 +1,135 @@
+import { Company, Order } from '../../types';
 
-import { Company, Order, OrderItem } from '../../types';
-
-/**
- * ==============================================================================
- * DOCUMENTAÇÃO DE NEGÓCIO - API DE PEDIDOS RECORRENTES (PJ)
- * ==============================================================================
- * 
- * 1. OBJETIVO:
- *    - Centralizar a lógica de busca de pedidos que devem ser confirmados
- *      para a produção do dia seguinte (Amanhã).
- * 
- * 2. CRITÉRIOS DE FILTRAGEM (REQUISITOS DO USUÁRIO):
- *    - Apenas clientes do tipo 'PJ' (CNPJ).
- *    - Clientes com a funcionalidade 'orderScheduling' (Agendamento) ativa.
- *    - Pedidos com data de 'Amanhã'.
- * 
- * 3. TIPOS DE PEDIDOS RETORNADOS:
- *    - Pedidos Pendentes: Já existem no sistema mas aguardam confirmação.
- *    - Previsões (Drafts): Gerados dinamicamente com base na configuração de
- *      recorrência do cliente para a data alvo.
- * ==============================================================================
- */
+export const SKIPPED_DRAFTS_STORAGE_KEY = 'skipped_production_drafts';
 
 export interface QueueItem {
   company: Company;
   order: Order;
   isDraft: boolean;
+  isConfirmed?: boolean;
 }
 
-/**
- * Retorna a data de amanhã no formato YYYY-MM-DD
- */
-export const getTomorrowDateStr = (): string => {
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  return tomorrow.toISOString().split('T')[0];
+export const getDraftSkipKey = (
+  companyId: string,
+  period: 'morning' | 'afternoon',
+  dateStr: string
+): string => `${companyId}-${period}-${dateStr}`;
+
+export const getSkippedProductionDrafts = (): string[] => {
+  try {
+    const saved = localStorage.getItem(SKIPPED_DRAFTS_STORAGE_KEY);
+    return saved ? JSON.parse(saved) : [];
+  } catch {
+    return [];
+  }
 };
 
-/**
- * API que puxa todos os pedidos de CNPJ (PJ) marcados com recorrência ativa para amanhã.
- */
-export const getTomorrowRecurringPJOrders = (companies: Company[]): QueueItem[] => {
-  const tomorrowStr = getTomorrowDateStr();
-  const tomorrowDate = new Date();
-  tomorrowDate.setDate(tomorrowDate.getDate() + 1);
-  const tomorrowDay = tomorrowDate.getDay();
+export const saveSkippedProductionDrafts = (keys: string[]): void => {
+  try {
+    localStorage.setItem(SKIPPED_DRAFTS_STORAGE_KEY, JSON.stringify(keys));
+  } catch {
+    // ignore storage errors
+  }
+};
 
-  // 1. Filtrar apenas empresas PJ com agendamento ativo
-  const pjCompanies = companies.filter(c => c.type === 'PJ' && c.orderScheduling);
+export const getLocalDateString = (offsetDays = 0): string => {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
 
-  const queue: QueueItem[] = [];
+export const getProductionOrdersForDate = (
+  companies: Company[],
+  dateStr: string,
+  period?: 'morning' | 'afternoon',
+  skippedDraftsOverride?: string[]
+): QueueItem[] => {
+  const targetDate = new Date(dateStr + 'T12:00:00Z');
+  const targetDay = targetDate.getUTCDay();
+  const skippedDrafts = skippedDraftsOverride ?? getSkippedProductionDrafts();
 
-  pjCompanies.forEach(company => {
-    // 2. Buscar pedidos reais pendentes de amanhã
-    const pendingOrders = company.orders.filter(o => 
-      o.status === 'pending' && 
-      !o.isDoorSale && 
-      o.date === tomorrowStr
-    );
+  const pjCompanies = companies.filter((c) => c.type === 'PJ' && c.orderScheduling);
+  const periods: ('morning' | 'afternoon')[] = period ? [period] : ['morning', 'afternoon'];
+  const list: QueueItem[] = [];
 
-    pendingOrders.forEach(order => {
-      queue.push({ company, order, isDraft: false });
+  pjCompanies.forEach((company) => {
+    periods.forEach((p) => {
+      const realOrders = company.orders.filter(
+        (o) => !o.isDoorSale && o.date === dateStr && o.period === p
+      );
+
+      if (realOrders.length > 0) {
+        realOrders.forEach((order) => {
+          list.push({
+            company,
+            order,
+            isDraft: false,
+            isConfirmed: order.status === 'confirmed',
+          });
+        });
+      } else if (!skippedDrafts.includes(getDraftSkipKey(company.id, p, dateStr))) {
+        company.recurringOrders?.forEach((config) => {
+          if (config.period === p) {
+            let applies = false;
+            if (config.recurrence.type === 'daily') {
+              applies = true;
+            } else if (config.recurrence.type === 'weekdays') {
+              applies = targetDay >= 1 && targetDay <= 5;
+            } else if (config.recurrence.type === 'custom' && config.recurrence.daysOfWeek) {
+              applies = config.recurrence.daysOfWeek.includes(targetDay);
+            }
+
+            if (applies && config.items.length > 0) {
+              list.push({
+                company,
+                order: {
+                  id: `draft-${company.id}-${p}-${dateStr}`,
+                  date: dateStr,
+                  items: config.items.map((it, idx) => ({
+                    id: `item-${idx}`,
+                    productName: it.productName,
+                    quantity: it.quantity,
+                    price: 0,
+                  })),
+                  status: 'pending',
+                  period: p,
+                },
+                isDraft: true,
+                isConfirmed: false,
+              });
+            }
+          }
+        });
+      }
     });
-
-    // 3. Se não houver pedido real para amanhã, verificar se há recorrência configurada via preferredOrder
-    const hasOrderForTomorrow = company.orders.some(o => o.date === tomorrowStr);
-    
-    if (!hasOrderForTomorrow && company.preferredOrder && company.preferredOrder[tomorrowDay]) {
-      const dayConfig = company.preferredOrder[tomorrowDay];
-      
-      // Adicionar rascunho de manhã se existir
-      if (dayConfig.morning && dayConfig.morning.length > 0) {
-        queue.push({
-          company,
-          order: {
-            id: `draft-${company.id}-morning`,
-            date: tomorrowStr,
-            items: dayConfig.morning.map((item, idx) => ({
-              id: `item-${idx}`,
-              productName: item.productName,
-              quantity: item.quantity,
-              price: 0
-            })),
-            status: 'pending',
-            period: 'morning'
-          },
-          isDraft: true
-        });
-      }
-
-      // Adicionar rascunho de tarde se existir
-      if (dayConfig.afternoon && dayConfig.afternoon.length > 0) {
-        queue.push({
-          company,
-          order: {
-            id: `draft-${company.id}-afternoon`,
-            date: tomorrowStr,
-            items: dayConfig.afternoon.map((item, idx) => ({
-              id: `item-${idx}`,
-              productName: item.productName,
-              quantity: item.quantity,
-              price: 0
-            })),
-            status: 'pending',
-            period: 'afternoon'
-          },
-          isDraft: true
-        });
-      }
-    }
   });
 
-  return queue.sort((a, b) => a.company.name.localeCompare(b.company.name));
+  return list.sort((a, b) => a.company.name.localeCompare(b.company.name));
+};
+
+export const getRecurringPJOrdersByDate = (
+  companies: Company[],
+  dateStr: string
+): QueueItem[] => {
+  return getProductionOrdersForDate(companies, dateStr);
+};
+
+export const getRouteRecurringOrdersByDate = (
+  companies: Company[],
+  dateStr: string
+): QueueItem[] => {
+  return getProductionOrdersForDate(companies, dateStr).filter((item) =>
+    Boolean(item.company.isRouteCustomer)
+  );
+};
+
+export const getTomorrowDateStr = (): string => {
+  return getLocalDateString(1);
+};
+
+export const getTomorrowRecurringPJOrders = (companies: Company[]): QueueItem[] => {
+  return getRecurringPJOrdersByDate(companies, getTomorrowDateStr());
 };

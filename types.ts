@@ -1,22 +1,6 @@
-
 /**
  * ==============================================================================
  * DOCUMENTAÇÃO DE NEGÓCIO - MODELOS DE DADOS
- * ==============================================================================
- * 
- * 1. CLIENTES (COMPANY):
- *    - Diferencia PF/PJ.
- *    - 'doorSale': Habilita venda direta no balcão com assinaturas.
- *    - 'orderScheduling': Habilita agendamento automático via recorrência.
- *    - 'productSettings': Preços customizados por cliente.
- * 
- * 2. PEDIDOS (ORDER):
- *    - 'pending': Agendado, aguardando produção.
- *    - 'confirmed': Produzido e oficializado.
- *    - 'isDoorSale': Venda rápida com assinaturas de vendedor e comprador.
- * 
- * 3. RECORRÊNCIA (RECURRINGORDERCONFIG):
- *    - Define a lógica de geração automática de pedidos para a produção.
  * ==============================================================================
  */
 
@@ -25,38 +9,39 @@ export interface OrderItem {
   productName: string;
   quantity: number;
   price: number;
+  billedByWeight?: boolean;
+  kgPrice?: number;
+  gramsPerUnit?: number;
 }
 
 export interface Order {
   id: string;
   date: string; // YYYY-MM-DD
   items: OrderItem[];
-  signature?: string; // Base64 encoded image string
-  sellerSignature?: string; // Base64 encoded image string
-  sellerSignatureTime?: string; // ISO string
-  buyerSignature?: string; // Base64 encoded image string
-  buyerSignatureTime?: string; // ISO string
+  signature?: string;
+  sellerSignature?: string;
+  sellerSignatureTime?: string;
+  buyerSignature?: string;
+  buyerSignatureTime?: string;
   status?: 'pending' | 'confirmed';
-  isDoorSale?: boolean; // Novo campo para identificar vendas na porta
-  period?: 'morning' | 'afternoon'; // Novo campo para identificar o período do pedido
+  isDoorSale?: boolean;
+  period?: 'morning' | 'afternoon';
 }
+
+export type ProductPriceUnit = 'UNID' | 'KG';
 
 export interface CompanyProductSetting {
   productId: string;
   buys: boolean;
   price: number;
-}
-
-export interface FinancialParams {
-  defaultMargin: number;
-  defaultDeliveryFee: number;
-  maxDiscount: number;
+  priceUnit?: ProductPriceUnit;
 }
 
 export type RecurrenceType = 'daily' | 'weekdays' | 'weekly' | 'custom';
 
 export interface RecurringOrderConfig {
-  items: Omit<OrderItem, 'id'>[];
+  period: 'morning' | 'afternoon';
+  items: Omit<OrderItem, 'id' | 'price'>[];
   recurrence: {
     type: RecurrenceType;
     daysOfWeek?: number[]; // 0=Dom, 1=Seg, ..., 6=Sab
@@ -81,21 +66,39 @@ export interface Company {
   logoUrl: string;
   orders: Order[];
   productSettings?: CompanyProductSetting[];
-  financials?: FinancialParams;
   doorSale?: boolean;
-  orderScheduling?: boolean; // Novo campo
-  recurringOrder?: RecurringOrderConfig;
-  preferredOrder?: { 
-    [day: number]: { 
-      morning?: { productName: string; quantity: number }[]; 
-      afternoon?: { productName: string; quantity: number }[]; 
-    } 
-  };
+  orderScheduling?: boolean;
+  recurringOrders?: RecurringOrderConfig[];
   emiteNF?: boolean;
+  inscricaoEstadual?: string;
+  isRouteCustomer?: boolean;
 }
 
 export interface Product {
   id: string;
   name: string;
-  category: string;
+  ncm?: string;
+  cfop?: string;
+  gramsPerUnit?: number;
+}
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  role: 'admin' | 'user';
+  createdAt: string;
+}
+
+export interface SystemSettings {
+  companyName: string;
+  logoUrl: string;
+  address: string;
+  phone: string;
+  email: string;
+  cnpj: string;
+  ie?: string;
+  crt?: string;
+  nextNF?: number;
+  serie?: number;
 }

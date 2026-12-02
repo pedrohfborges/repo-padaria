@@ -1,21 +1,23 @@
-
 import React from 'react';
 
 interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label: string;
 }
 
-const Input: React.FC<InputProps> = ({ label, id, ...props }) => {
+const Input: React.FC<InputProps> = ({ label, id, className = '', ...props }) => {
   const inputId = id || props.name;
   return (
     <div className="w-full">
-      <label htmlFor={inputId} className="block text-[11px] font-semibold text-amber-800/70 uppercase tracking-wider mb-2 ml-0.5">
+      <label
+        htmlFor={inputId}
+        className="block text-xs font-medium text-slate-600 mb-1.5"
+      >
         {label}
       </label>
       <input
         id={inputId}
         {...props}
-        className="w-full px-4 py-3 bg-white border border-orange-100/60 rounded-xl focus:ring-4 focus:ring-orange-500/5 focus:border-orange-300 outline-none transition-all placeholder:text-gray-200 disabled:bg-gray-50 disabled:text-gray-400 text-sm text-amber-900"
+        className={`w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15 transition-colors disabled:bg-slate-50 disabled:text-slate-400 ${className}`}
       />
     </div>
   );

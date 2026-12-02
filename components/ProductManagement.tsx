@@ -1,196 +1,267 @@
-
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Product } from '../types';
 import Card from './common/Card';
-import Input from './common/Input';
 import Button from './common/Button';
-import { TrashIcon, TagIcon, PencilIcon, PlusIcon, XMarkIcon, MagnifyingGlassIcon } from './Icons';
+import Input from './common/Input';
+import {
+  PlusIcon,
+  PencilIcon,
+  TrashIcon,
+  MagnifyingGlassIcon,
+  XMarkIcon,
+  TagIcon,
+} from './Icons';
 
-// Modal Component - Minimalist Version
-const ProductModal = ({ product, onSave, onClose }: { product: Partial<Product> | null, onSave: (product: Omit<Product, 'id'> | Product) => void, onClose: () => void }) => {
-  if (!product) return null;
+interface ProductManagementProps {
+  products: Product[];
+  onAddProduct: (product: Omit<Product, 'id'>) => void;
+  onUpdateProduct: (product: Product) => void;
+  onDeleteProduct: (id: string) => void;
+}
 
-  const [formData, setFormData] = useState({
-    name: product.name || '',
-    category: product.category || '',
-  });
+const ProductManagement: React.FC<ProductManagementProps> = ({
+  products,
+  onAddProduct,
+  onUpdateProduct,
+  onDeleteProduct,
+}) => {
+  const [searchTerm, setSearchTerm] = useState('');
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({ 
-        ...prev, 
-        [name]: value 
-    }));
+  const [name, setName] = useState('');
+  const [gramsPerUnit, setGramsPerUnit] = useState('50');
+  const [ncm, setNcm] = useState('19059090');
+  const [cfop, setCfop] = useState('5102');
+
+  const openAddModal = () => {
+    setEditingProduct(null);
+    setName('');
+    setGramsPerUnit('50');
+    setNcm('19059090');
+    setCfop('5102');
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (product: Product) => {
+    setEditingProduct(product);
+    setName(product.name);
+    setGramsPerUnit(String(product.gramsPerUnit ?? 50));
+    setNcm(product.ncm || '19059090');
+    setCfop(product.cfop || '5102');
+    setIsModalOpen(true);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name || !formData.category) return;
-    const finalData = { ...product, ...formData };
-    onSave(finalData as Product);
-  };
+    const trimmedName = name.trim();
+    if (!trimmedName) return;
 
-  const isEditing = 'id' in product && product.id;
+    const parsedGrams = Math.max(1, Number(gramsPerUnit) || 50);
+    const payload = {
+      name: trimmedName,
+      gramsPerUnit: parsedGrams,
+      ncm: ncm.replace(/\D/g, '') || '19059090',
+      cfop: cfop.replace(/\D/g, '') || '5102',
+    };
 
-  return (
-    <div className="fixed inset-0 bg-black/20 z-50 flex items-center justify-center p-4 backdrop-blur-sm animate-fade-in" role="dialog" aria-modal="true">
-      <div className="w-full max-w-2xl bg-white rounded-3xl shadow-2xl relative overflow-hidden">
-        <button onClick={onClose} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 transition-colors p-1" aria-label="Fechar">
-          <XMarkIcon className="h-5 w-5" />
-        </button>
-        
-        <form onSubmit={handleSubmit} className="p-8 max-h-[90vh] overflow-y-auto">
-          <header className="mb-6">
-            <h3 className="text-xl font-bold text-amber-900">
-              {isEditing ? 'Editar Produto' : 'Cadastro'}
-            </h3>
-          </header>
-
-          <div className="space-y-4">
-            <Input 
-              label="Nome do Produto" 
-              name="name" 
-              value={formData.name} 
-              onChange={handleChange} 
-              required 
-            />
-            <Input 
-              label="Categoria" 
-              name="category" 
-              value={formData.category} 
-              onChange={handleChange} 
-              required 
-            />
-          </div>
-
-          <div className="mt-8 flex justify-end gap-3">
-            <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
-            <Button type="submit">
-              {isEditing ? 'Salvar' : 'Cadastrar'}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-};
-
-interface ProductManagementProps {
-  products: Product[];
-  onAdd: (product: Omit<Product, 'id'>) => void;
-  onUpdate: (product: Product) => void;
-  onDelete: (productId: string) => void;
-}
-
-const ProductManagement: React.FC<ProductManagementProps> = ({ products, onAdd, onUpdate, onDelete }) => {
-  const [modalProduct, setModalProduct] = useState<Partial<Product> | null>(null);
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-
-  const handleSave = (productData: Omit<Product, 'id'> | Product) => {
-    if ('id' in productData && productData.id) {
-        onUpdate(productData as Product);
+    if (editingProduct) {
+      onUpdateProduct({ ...editingProduct, ...payload });
     } else {
-        onAdd(productData as Omit<Product, 'id'>);
+      onAddProduct(payload);
     }
-    setModalProduct(null);
+
+    setIsModalOpen(false);
   };
 
-  const filteredProducts = products.filter(product => 
-    product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    product.category.toLowerCase().includes(searchQuery.toLowerCase())
+  const filteredProducts = products.filter((p) =>
+    p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (p.ncm || '').includes(searchTerm) ||
+    (p.cfop || '').includes(searchTerm)
   );
 
   return (
-    <div className="space-y-6 animate-fade-in max-w-4xl mx-auto">
-      <div className="flex justify-between items-center">
-        <h2 className="text-sm font-bold text-amber-900/40 uppercase tracking-widest">Catálogo de Itens</h2>
-        
-        <div className="flex items-center gap-2">
-          {isSearchOpen && (
-            <div className="relative animate-in slide-in-from-right-2 fade-in duration-200">
-              <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-amber-400" />
-              <input 
-                type="text"
-                placeholder="Pesquisar..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-8 pr-3 py-2.5 bg-white border border-orange-100 rounded-lg text-xs font-bold text-amber-900 outline-none focus:ring-1 focus:ring-orange-500 transition-all w-32 sm:w-64"
-                autoFocus
-              />
-              {searchQuery && (
-                <button 
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-amber-400 hover:text-amber-600"
-                >
-                  <XMarkIcon className="h-3 w-3" />
-                </button>
-              )}
-            </div>
-          )}
-          
-          <button 
-            onClick={() => setIsSearchOpen(!isSearchOpen)}
-            className={`p-2.5 rounded-lg border transition-all ${
-              isSearchOpen 
-                ? 'bg-amber-900 text-white border-amber-900 shadow-inner' 
-                : 'bg-white text-amber-900 border-orange-100 hover:bg-orange-50 shadow-sm'
-            }`}
-            title="Pesquisar"
-          >
-            <MagnifyingGlassIcon className="h-4 w-4" />
-          </button>
-          
-          <Button onClick={() => setModalProduct({})}>
-            <PlusIcon className="h-4 w-4 mr-2" />
-            Cadastro
-          </Button>
+    <div className="space-y-5 animate-fade-in">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900">Catálogo de Produtos</h2>
+          <p className="text-sm text-slate-500">
+            Cadastre itens, gramatura unitária para conversão em KG e códigos fiscais (NCM/CFOP).
+          </p>
         </div>
+        <Button onClick={openAddModal}>
+          <PlusIcon className="h-4 w-4" />
+          Novo Produto
+        </Button>
       </div>
 
-      {products.length > 0 ? (
-        <div className="grid grid-cols-1 gap-3">
-          {filteredProducts.length > 0 ? (
-            filteredProducts.map(product => (
-              <div 
-                key={product.id} 
-                className="bg-white p-3 rounded-xl flex items-center justify-between hover:shadow-sm transition-all cursor-pointer group border border-orange-50/50"
-                onClick={() => setModalProduct(product)}
-              >
-                <div className="flex items-center gap-3 flex-1 min-w-0">
-                  <div className="h-10 w-10 rounded-lg bg-orange-50 flex items-center justify-center flex-shrink-0 border border-orange-100">
-                    <TagIcon className="h-5 w-5 text-orange-400" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="font-bold text-amber-900 text-sm truncate">{product.name}</h3>
-                    <p className="text-[9px] text-gray-400 font-medium uppercase tracking-tighter">{product.category}</p>
-                  </div>
-                </div>
-                <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <button 
-                    onClick={(e) => { e.stopPropagation(); onDelete(product.id); }} 
-                    className="text-gray-300 hover:text-red-500 p-1.5 rounded-lg hover:bg-red-50 transition-all"
-                    title="Excluir Produto"
-                  >
-                    <TrashIcon className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            ))
-          ) : (
-            <div className="text-center py-12 bg-white rounded-3xl border border-dashed border-orange-100">
-              <p className="text-xs font-bold text-amber-900/40 uppercase tracking-widest">Nenhum produto encontrado para "{searchQuery}"</p>
-            </div>
-          )}
+      <Card className="p-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div className="relative w-full sm:max-w-xs">
+            <MagnifyingGlassIcon className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Buscar por nome ou NCM..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:bg-white focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15"
+            />
+          </div>
+          <p className="text-xs text-slate-500 font-medium">
+            {filteredProducts.length}{' '}
+            {filteredProducts.length === 1 ? 'produto cadastrado' : 'produtos cadastrados'}
+          </p>
         </div>
-      ) : (
-         <div className="text-center py-20 bg-white rounded-3xl border border-dashed border-orange-200">
-            <TagIcon className="mx-auto h-10 w-10 text-orange-100" />
-            <p className="mt-2 text-xs font-bold text-orange-200 uppercase tracking-widest">Nenhum produto listado</p>
-         </div>
-      )}
 
-      {modalProduct && <ProductModal product={modalProduct} onSave={handleSave} onClose={() => setModalProduct(null)} />}
+        <div className="overflow-x-auto border border-slate-200 rounded-lg">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                <th className="py-3 px-4">Produto</th>
+                <th className="py-3 px-4 text-right">Peso (g)</th>
+                <th className="py-3 px-4">NCM</th>
+                <th className="py-3 px-4">CFOP</th>
+                <th className="py-3 px-4 text-right">Ações</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-sm">
+              {filteredProducts.length > 0 ? (
+                filteredProducts.map((product) => (
+                  <tr
+                    key={product.id}
+                    className="hover:bg-slate-50/70 transition-colors"
+                  >
+                    <td className="py-3 px-4 font-medium text-slate-900">
+                      <div className="flex items-center gap-2.5">
+                        <TagIcon className="h-4 w-4 text-orange-500 shrink-0" />
+                        <span>{product.name}</span>
+                      </div>
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
+                      {product.gramsPerUnit ?? 50} g
+                    </td>
+                    <td className="py-3 px-4 font-mono tabular-nums text-slate-600">
+                      {product.ncm || '19059090'}
+                    </td>
+                    <td className="py-3 px-4 font-mono tabular-nums text-slate-600">
+                      {product.cfop || '5102'}
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(product)}
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-orange-600 hover:bg-orange-50 transition-colors cursor-pointer"
+                          title="Editar produto"
+                        >
+                          <PencilIcon className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteProduct(product.id)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                          title="Excluir produto"
+                        >
+                          <TrashIcon className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={5} className="py-10 text-center text-sm text-slate-400">
+                    Nenhum produto encontrado.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      {isModalOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4"
+            onClick={() => setIsModalOpen(false)}
+          >
+            <div
+              className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                <h3 className="text-base font-bold text-slate-900">
+                  {editingProduct ? 'Editar Produto' : 'Novo Produto'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  <XMarkIcon className="h-5 w-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmit} className="p-6 space-y-4">
+                <Input
+                  label="Nome do Produto"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Ex: Pão Francês"
+                  required
+                />
+
+                <Input
+                  label="Peso da Unidade (gramas)"
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={gramsPerUnit}
+                  onChange={(e) => setGramsPerUnit(e.target.value)}
+                  required
+                />
+                <p className="text-xs text-slate-500 -mt-2">
+                  Usado para calcular o peso em KG nos pedidos, fechamento mensal e NF-e.
+                </p>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <Input
+                    label="NCM"
+                    value={ncm}
+                    onChange={(e) => setNcm(e.target.value)}
+                    placeholder="19059090"
+                    maxLength={8}
+                    required
+                  />
+                  <Input
+                    label="CFOP"
+                    value={cfop}
+                    onChange={(e) => setCfop(e.target.value)}
+                    placeholder="5102"
+                    maxLength={4}
+                    required
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setIsModalOpen(false)}
+                  >
+                    Cancelar
+                  </Button>
+                  <Button type="submit">
+                    {editingProduct ? 'Salvar Alterações' : 'Cadastrar Produto'}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
