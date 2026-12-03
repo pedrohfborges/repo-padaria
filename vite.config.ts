@@ -9,6 +9,10 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 3000,
       host: '0.0.0.0',
+      // em desenvolvimento local (fora do Docker) encaminha /api para o backend
+      proxy: {
+        '/api': env.VITE_API_PROXY || 'http://localhost:3001',
+      },
     },
     plugins: [react(), tailwindcss()],
     define: {

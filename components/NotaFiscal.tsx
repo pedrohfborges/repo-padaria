@@ -1,9 +1,9 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Company, Order, Product, SystemSettings } from '../types';
+import { api } from '../src/services/api';
 import {
   buildNFeItems,
-  generateNFeXML,
   NFeConsolidatedItem,
 } from '../services/nfeService';
 import { getProductGramsPerUnit } from '../src/lib/pricing';
@@ -139,18 +139,31 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
     });
   };
 
-  const handleConfirmAndDownloadXML = () => {
-    if (!nfePreview) return;
+  const [isEmitting, setIsEmitting] = useState(false);
 
-    const xmlContent = generateNFeXML(
-      settings,
-      nfePreview.client,
-      nfePreview.orders,
-      products,
-      nfePreview.nfNumber,
-      1,
-      { additionalInfo }
-    );
+  const handleConfirmAndDownloadXML = async () => {
+    if (!nfePreview || isEmitting) return;
+    setError('');
+    setIsEmitting(true);
+
+    let xmlContent: string;
+    let nextNum: number;
+    try {
+      // O servidor gera o XML, grava o histórico (nfe_emissions) e incrementa a numeração
+      const result = await api.confirmNfe({
+        companyId: nfePreview.client.id,
+        startDate,
+        endDate,
+        nfNumber: nfePreview.nfNumber,
+        additionalInfo,
+      });
+      xmlContent = result.xml;
+      nextNum = result.nextNF;
+    } catch (err: any) {
+      setError(err?.message || 'Falha ao emitir a NF-e no servidor.');
+      setIsEmitting(false);
+      return;
+    }
 
     const blob = new Blob([xmlContent], { type: 'application/xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -163,13 +176,13 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
 
-    const nextNum = nfePreview.nfNumber + 1;
     onUpdateNextNF(nextNum);
     setNfNumberInput(nextNum);
     setSuccessMsg(
       `XML da NF-e nº ${nfePreview.nfNumber} (${nfePreview.client.name}) gerado com sucesso! Próxima numeração: #${nextNum}.`
     );
     setNfePreview(null);
+    setIsEmitting(false);
   };
 
   return (
@@ -541,7 +554,7 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
                   >
                     Cancelar
                   </Button>
-                  <Button type="button" onClick={handleConfirmAndDownloadXML}>
+                  <Button type="button" onClick={handleConfirmAndDownloadXML} disabled={isEmitting}>
                     <CheckCircleIcon className="h-4 w-4" />
                     Confirmar e Gerar XML da NF-e
                   </Button>

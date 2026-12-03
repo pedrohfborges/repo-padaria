@@ -1,43 +1,40 @@
 import React, { useState } from 'react';
 import { SystemSettings, User } from '../types';
+import { api } from '../src/services/api';
 import Button from './common/Button';
 import Input from './common/Input';
 import Avatar from './common/Avatar';
 import { ArrowRightOnRectangleIcon, ExclamationCircleIcon } from './Icons';
 
 interface LoginPageProps {
-  onLogin: (user: User) => void;
+  onLogin: (user: User, token: string) => void;
   settings: SystemSettings;
-  users: User[];
 }
 
-const LoginPage: React.FC<LoginPageProps> = ({ onLogin, settings, users }) => {
-  const [email, setEmail] = useState('admin@padaria.com');
-  const [password, setPassword] = useState('123456');
+const LoginPage: React.FC<LoginPageProps> = ({ onLogin, settings }) => {
+  const [email, setEmail] = useState('admin');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
-    const normalized = email.trim().toLowerCase();
-    const matchedUser = users.find(
-      (u) =>
-        u.email.toLowerCase() === normalized ||
-        (normalized === 'admin' && u.role === 'admin')
-    );
-
-    if (!matchedUser) {
-      setError('Usuário não encontrado. Verifique o e-mail informado.');
+    if (!email.trim() || !password) {
+      setError('Informe usuário e senha.');
       return;
     }
 
-    if (password.trim().length < 3) {
-      setError('Informe sua senha de acesso.');
-      return;
+    setIsSubmitting(true);
+    try {
+      const { token, user } = await api.login(email.trim().toLowerCase(), password);
+      onLogin(user, token);
+    } catch (err: any) {
+      setError(err?.message || 'Não foi possível conectar ao servidor.');
+    } finally {
+      setIsSubmitting(false);
     }
-
-    onLogin(matchedUser);
   };
 
   return (
@@ -67,11 +64,12 @@ const LoginPage: React.FC<LoginPageProps> = ({ onLogin, settings, users }) => {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <Input
-            label="E-mail de acesso"
-            type="email"
+            label="E-mail ou usuário"
+            type="text"
+            autoComplete="username"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="admin@padaria.com"
+            placeholder="admin"
             required
           />
           <Input
@@ -80,34 +78,20 @@ const LoginPage: React.FC<LoginPageProps> = ({ onLogin, settings, users }) => {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••"
+            autoComplete="current-password"
             required
           />
 
-          <Button type="submit" className="w-full py-2.5 mt-2">
+          <Button type="submit" className="w-full py-2.5 mt-2" disabled={isSubmitting}>
             <ArrowRightOnRectangleIcon className="h-4 w-4" />
-            Entrar no Sistema
+            {isSubmitting ? 'Entrando...' : 'Entrar no Sistema'}
           </Button>
         </form>
 
-        <div className="mt-6 pt-5 border-t border-slate-100">
-          <p className="text-xs font-medium text-slate-500 mb-2">Contas disponíveis:</p>
-          <div className="flex flex-wrap gap-2">
-            {users.map((u) => (
-              <button
-                key={u.id}
-                type="button"
-                onClick={() => {
-                  setEmail(u.email);
-                  setPassword('123456');
-                  setError('');
-                }}
-                className="text-xs px-2.5 py-1 rounded-md bg-slate-100 hover:bg-orange-50 text-slate-700 hover:text-orange-700 border border-slate-200/80 transition-colors cursor-pointer"
-              >
-                {u.name} ({u.role === 'admin' ? 'Admin' : 'Operador'})
-              </button>
-            ))}
-          </div>
-        </div>
+        <p className="mt-6 pt-5 border-t border-slate-100 text-xs text-slate-500">
+          Acesso inicial: usuário <span className="font-mono">admin</span> / senha{' '}
+          <span className="font-mono">admin</span>
+        </p>
       </div>
     </div>
   );

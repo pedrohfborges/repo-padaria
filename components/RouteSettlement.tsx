@@ -8,6 +8,7 @@ import {
   QueueItem,
 } from '../src/services/orderService';
 import { getEffectiveOrderUnitPrice } from '../src/lib/pricing';
+import { api } from '../src/services/api';
 import { CheckCircleIcon, PrinterIcon, SunIcon, MoonIcon } from './Icons';
 
 interface RouteSettlementProps {
@@ -25,29 +26,32 @@ const RouteSettlement: React.FC<RouteSettlementProps> = ({
   const [completedIds, setCompletedIds] = useState<string[]>([]);
   const [printTargetId, setPrintTargetId] = useState<string | null>(null);
 
-  const storageKey = `route_completed_${selectedDate}`;
-
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      setCompletedIds(saved ? JSON.parse(saved) : []);
-    } catch {
-      setCompletedIds([]);
-    }
-  }, [storageKey]);
+    let cancelled = false;
+    setCompletedIds([]);
+    api
+      .getRouteCompletions(selectedDate)
+      .then((r) => !cancelled && setCompletedIds(r.completedIds))
+      .catch(() => !cancelled && setCompletedIds([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDate]);
 
   const toggleCompleted = (companyId: string) => {
-    setCompletedIds((prev) => {
-      const next = prev.includes(companyId)
-        ? prev.filter((id) => id !== companyId)
-        : [...prev, companyId];
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
+    // atualização otimista; o servidor devolve o estado definitivo
+    setCompletedIds((prev) =>
+      prev.includes(companyId) ? prev.filter((id) => id !== companyId) : [...prev, companyId]
+    );
+    api
+      .toggleRouteCompletion(companyId, selectedDate)
+      .then((r) => setCompletedIds(r.completedIds))
+      .catch(() =>
+        api
+          .getRouteCompletions(selectedDate)
+          .then((r) => setCompletedIds(r.completedIds))
+          .catch(() => undefined)
+      );
   };
 
   const groupedRoute = useMemo(() => {

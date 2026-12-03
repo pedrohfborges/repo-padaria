@@ -12,7 +12,7 @@ interface ProfileSettingsModalProps {
   settings: SystemSettings;
   users: User[];
   onSaveSettings: (newSettings: SystemSettings) => void;
-  onAddUser: (user: Omit<User, 'id' | 'createdAt'>) => void;
+  onAddUser: (user: Omit<User, 'id' | 'createdAt'> & { password: string }) => void;
   onDeleteUser: (userId: string) => void;
   onClose: () => void;
 }
@@ -32,6 +32,7 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   const [newUserName, setNewUserName] = useState('');
   const [newUserEmail, setNewUserEmail] = useState('');
   const [newUserRole, setNewUserRole] = useState<'admin' | 'user'>('user');
+  const [newUserPassword, setNewUserPassword] = useState('');
 
   const handleSaveCompany = (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,14 +59,16 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
 
   const handleCreateUser = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newUserName.trim() || !newUserEmail.trim()) return;
+    if (!newUserName.trim() || !newUserEmail.trim() || newUserPassword.length < 4) return;
     onAddUser({
       name: newUserName.trim(),
       email: newUserEmail.trim().toLowerCase(),
       role: newUserRole,
+      password: newUserPassword,
     });
     setNewUserName('');
     setNewUserEmail('');
+    setNewUserPassword('');
     setNewUserRole('user');
   };
 
@@ -247,7 +250,7 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                 <p className="text-xs font-semibold text-slate-700 uppercase tracking-wider">
                   Novo Usuário
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <Input
                     label="Nome"
                     value={newUserName}
@@ -261,6 +264,16 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                     value={newUserEmail}
                     onChange={(e) => setNewUserEmail(e.target.value)}
                     placeholder="joao@padaria.com"
+                    required
+                  />
+                  <Input
+                    label="Senha"
+                    type="password"
+                    value={newUserPassword}
+                    onChange={(e) => setNewUserPassword(e.target.value)}
+                    placeholder="mín. 4 caracteres"
+                    minLength={4}
+                    autoComplete="new-password"
                     required
                   />
                   <Select

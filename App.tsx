@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Company,
   CompanyProductSetting,
@@ -21,181 +21,33 @@ import NotaFiscal from './components/NotaFiscal';
 import Reports from './components/Reports';
 import ProfileSettingsModal from './components/ProfileSettingsModal';
 import { Bars3Icon } from './components/Icons';
-import {
-  getDraftSkipKey,
-  getLocalDateString,
-  getSkippedProductionDrafts,
-  saveSkippedProductionDrafts,
-} from './src/services/orderService';
+import { getDraftSkipKey, saveSkippedProductionDrafts } from './src/services/orderService';
+import { api, getToken, onUnauthorized, setToken } from './src/services/api';
 
-const STORAGE_KEYS = {
-  SETTINGS: 'padaria_settings_v2',
-  USERS: 'padaria_users_v2',
-  COMPANIES: 'padaria_companies_v2',
-  PRODUCTS: 'padaria_products_v2',
-  CURRENT_USER: 'padaria_current_user_v2',
-  CLOSING_OVERRIDES: 'monthly_closing_overrides_v1',
-};
+const CLOSING_OVERRIDES_KEY = 'monthly_closing_overrides_v1';
+const CURRENT_USER_KEY = 'padaria_current_user_v2';
 
 const DEFAULT_LOGO = '/src/assets/images/bakery_brand_logo_1796251717664.jpg';
 
-const INITIAL_SETTINGS: SystemSettings = {
+const FALLBACK_SETTINGS: SystemSettings = {
   companyName: 'Engenho do Pão',
   logoUrl: DEFAULT_LOGO,
-  address: 'Rua Principal, 123',
-  phone: '(31)99999-9999',
-  email: 'contato@engenhodopao.com.br',
-  cnpj: '00.000.000/0001-00',
-  ie: '0019419260070',
+  address: '',
+  phone: '',
+  email: '',
+  cnpj: '',
   crt: '1',
-  nextNF: 3812,
+  nextNF: 1,
   serie: 1,
 };
 
-const INITIAL_USERS: User[] = [
-  {
-    id: 'user-admin',
-    name: 'Administrador',
-    email: 'admin@padaria.com',
-    role: 'admin',
-    createdAt: new Date().toISOString(),
-  },
-];
-
-const INITIAL_PRODUCTS: Product[] = [
-  {
-    id: '0000000000001',
-    name: 'Pão Francês',
-    gramsPerUnit: 50,
-    ncm: '19059090',
-    cfop: '5102',
-  },
-  {
-    id: '0000000000002',
-    name: 'Pão de Queijo',
-    gramsPerUnit: 50,
-    ncm: '19059090',
-    cfop: '5102',
-  },
-  {
-    id: '0000000000003',
-    name: 'Pão de Leite',
-    gramsPerUnit: 55,
-    ncm: '19059090',
-    cfop: '5102',
-  },
-];
-
-const buildInitialCompanies = (): Company[] => {
-  const today = getLocalDateString(0);
-  const yesterday = getLocalDateString(-1);
-
-  return [
-    {
-      id: 'comp-doce-pao',
-      name: 'Padaria Doce Pão',
-      type: 'PJ',
-      cnpj: '15.320.346/0001-44',
-      inscricaoEstadual: '213123123',
-      address: 'Rua das Flores',
-      number: 'S/N',
-      bairro: 'Centro',
-      cep: '01234-567',
-      municipio: 'Belo Horizonte',
-      uf: 'MG',
-      phone: '(11)98765-4321',
-      logoUrl: '',
-      emiteNF: true,
-      isRouteCustomer: true,
-      doorSale: true,
-      orderScheduling: true,
-      productSettings: [
-        { productId: '0000000000001', buys: true, price: 0.75, priceUnit: 'UNID' },
-        { productId: '0000000000002', buys: true, price: 5.5, priceUnit: 'UNID' },
-      ],
-      recurringOrders: [
-        {
-          period: 'morning',
-          items: [{ productName: 'Pão Francês', quantity: 50 }],
-          recurrence: { type: 'daily' },
-        },
-        {
-          period: 'afternoon',
-          items: [
-            { productName: 'Pão Francês', quantity: 15 },
-            { productName: 'Pão de Queijo', quantity: 20 },
-          ],
-          recurrence: { type: 'weekdays' },
-        },
-      ],
-      orders: [
-        {
-          id: 'ord-seed-1',
-          date: yesterday,
-          period: 'morning',
-          status: 'confirmed',
-          items: [
-            {
-              id: 'it-1',
-              productName: 'Pão Francês',
-              quantity: 50,
-              price: 0.75,
-              billedByWeight: false,
-              gramsPerUnit: 50,
-            },
-          ],
-        },
-        {
-          id: 'ord-seed-2',
-          date: today,
-          period: 'morning',
-          status: 'confirmed',
-          items: [
-            {
-              id: 'it-2',
-              productName: 'Pão Francês',
-              quantity: 50,
-              price: 0.75,
-              billedByWeight: false,
-              gramsPerUnit: 50,
-            },
-          ],
-        },
-        {
-          id: 'ord-seed-3',
-          date: today,
-          period: 'afternoon',
-          status: 'confirmed',
-          items: [
-            {
-              id: 'it-3',
-              productName: 'Pão Francês',
-              quantity: 15,
-              price: 0.75,
-              billedByWeight: false,
-              gramsPerUnit: 50,
-            },
-            {
-              id: 'it-4',
-              productName: 'Pão de Queijo',
-              quantity: 20,
-              price: 5.5,
-              billedByWeight: false,
-              gramsPerUnit: 50,
-            },
-          ],
-        },
-      ],
-    },
-  ];
-};
-
-const loadStored = <T,>(key: string, fallback: T): T => {
+const loadStoredUser = (): User | null => {
   try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
+    if (!getToken()) return null;
+    const raw = localStorage.getItem(CURRENT_USER_KEY);
+    return raw ? (JSON.parse(raw) as User) : null;
   } catch {
-    return fallback;
+    return null;
   }
 };
 
@@ -243,149 +95,147 @@ const VIEW_HEADERS: Record<SidebarView, { title: string; subtitle: string }> = {
 };
 
 export function App() {
-  const [settings, setSettings] = useState<SystemSettings>(() => {
-    const loaded = loadStored(STORAGE_KEYS.SETTINGS, INITIAL_SETTINGS);
-    if (!loaded.logoUrl || loaded.logoUrl.includes('picsum.photos')) {
-      return { ...loaded, logoUrl: DEFAULT_LOGO };
-    }
-    return loaded;
-  });
-  const [users, setUsers] = useState<User[]>(() =>
-    loadStored(STORAGE_KEYS.USERS, INITIAL_USERS)
-  );
-  const [currentUser, setCurrentUser] = useState<User | null>(() =>
-    loadStored<User | null>(STORAGE_KEYS.CURRENT_USER, null)
-  );
-  const [products, setProducts] = useState<Product[]>(() =>
-    loadStored(STORAGE_KEYS.PRODUCTS, INITIAL_PRODUCTS)
-  );
-  const [companies, setCompanies] = useState<Company[]>(() =>
-    loadStored(STORAGE_KEYS.COMPANIES, buildInitialCompanies())
-  );
-  const [skippedDrafts, setSkippedDrafts] = useState<string[]>(() =>
-    getSkippedProductionDrafts()
-  );
+  const [settings, setSettings] = useState<SystemSettings>(FALLBACK_SETTINGS);
+  const [users, setUsers] = useState<User[]>([]);
+  const [currentUser, setCurrentUser] = useState<User | null>(loadStoredUser);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [skippedDrafts, setSkippedDrafts] = useState<string[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [apiError, setApiError] = useState('');
 
   const [currentView, setCurrentView] = useState<SidebarView>('products');
-  const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(
-    companies[0]?.id || null
-  );
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [reportClosingCompanyId, setReportClosingCompanyId] = useState<
     string | undefined
   >(undefined);
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
-  }, [settings]);
+  const loadSeq = useRef(0);
+
+  const applySettings = (s: SystemSettings) =>
+    setSettings({ ...s, logoUrl: s.logoUrl || DEFAULT_LOGO });
+
+  const logout = useCallback(() => {
+    setToken(null);
+    localStorage.removeItem(CURRENT_USER_KEY);
+    setCurrentUser(null);
+  }, []);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
-  }, [users]);
+    onUnauthorized(() => {
+      localStorage.removeItem(CURRENT_USER_KEY);
+      setCurrentUser(null);
+    });
+  }, []);
+
+  // Configurações do emitente (nome/logo) são públicas: usadas também na tela de login
+  useEffect(() => {
+    api.getSettings().then(applySettings).catch(() => undefined);
+  }, []);
+
+  const reloadData = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    const [s, u, p, c, sk] = await Promise.all([
+      api.getSettings(),
+      api.listUsers(),
+      api.listProducts(),
+      api.listCompanies(),
+      api.listSkippedDrafts(),
+    ]);
+    if (seq !== loadSeq.current) return; // resposta antiga: descarta
+    applySettings(s);
+    setUsers(u);
+    setProducts(p);
+    setCompanies(c);
+    setSkippedDrafts(sk);
+    // espelho local usado pelo Acerto de Rota (getRouteRecurringOrdersByDate)
+    saveSkippedProductionDrafts(sk);
+    setSelectedCompanyId((prev) =>
+      prev && c.some((x) => x.id === prev) ? prev : c[0]?.id || null
+    );
+  }, []);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(products));
-  }, [products]);
+    if (!currentUser) return;
+    setIsLoading(true);
+    reloadData()
+      .catch((err) => setApiError(err.message || 'Falha ao carregar dados.'))
+      .finally(() => setIsLoading(false));
+  }, [currentUser, reloadData]);
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.COMPANIES, JSON.stringify(companies));
-  }, [companies]);
-
-  useEffect(() => {
-    if (currentUser) {
-      localStorage.setItem(
-        STORAGE_KEYS.CURRENT_USER,
-        JSON.stringify(currentUser)
-      );
-    } else {
-      localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
-    }
-  }, [currentUser]);
+  /** Executa uma operação na API, exibe erro (se houver) e recarrega o estado do servidor. */
+  const run = useCallback(
+    async <T,>(op: () => Promise<T>): Promise<T | undefined> => {
+      setApiError('');
+      try {
+        const result = await op();
+        await reloadData();
+        return result;
+      } catch (err: any) {
+        setApiError(err?.message || 'Erro ao comunicar com o servidor.');
+        reloadData().catch(() => undefined);
+        return undefined;
+      }
+    },
+    [reloadData]
+  );
 
   const clearClosingOverridesForCompany = (companyId?: string) => {
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.CLOSING_OVERRIDES);
+      const raw = localStorage.getItem(CLOSING_OVERRIDES_KEY);
       if (!raw) return;
       if (!companyId) {
-        localStorage.removeItem(STORAGE_KEYS.CLOSING_OVERRIDES);
+        localStorage.removeItem(CLOSING_OVERRIDES_KEY);
         return;
       }
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
         delete parsed[companyId];
-        localStorage.setItem(
-          STORAGE_KEYS.CLOSING_OVERRIDES,
-          JSON.stringify(parsed)
-        );
+        localStorage.setItem(CLOSING_OVERRIDES_KEY, JSON.stringify(parsed));
       }
     } catch {
       // ignore
     }
   };
 
+  const handleLogin = (user: User, token: string) => {
+    setToken(token);
+    localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(user));
+    setCurrentUser(user);
+  };
+
   const handleAddProduct = (prodData: Omit<Product, 'id'>) => {
-    const newProd: Product = {
-      ...prodData,
-      id: Date.now().toString().padStart(13, '0').slice(-13),
-    };
-    setProducts((prev) => [...prev, newProd]);
+    run(() => api.createProduct(prodData));
   };
 
   const handleUpdateProduct = (updated: Product) => {
-    const previous = products.find((p) => p.id === updated.id);
-    setProducts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-
-    if (previous && previous.name !== updated.name) {
-      setCompanies((prev) =>
-        prev.map((c) => ({
-          ...c,
-          recurringOrders: c.recurringOrders?.map((r) => ({
-            ...r,
-            items: r.items.map((it) =>
-              it.productName === previous.name
-                ? { ...it, productName: updated.name }
-                : it
-            ),
-          })),
-        }))
-      );
-    }
-
+    run(() => api.updateProduct(updated));
     clearClosingOverridesForCompany();
   };
 
   const handleDeleteProduct = (id: string) => {
-    setProducts((prev) => prev.filter((p) => p.id !== id));
-    setCompanies((prev) =>
-      prev.map((c) => ({
-        ...c,
-        productSettings: c.productSettings?.filter((s) => s.productId !== id),
-      }))
-    );
+    run(() => api.deleteProduct(id));
     clearClosingOverridesForCompany();
   };
 
-  const handleAddCompany = (data: Omit<Company, 'id' | 'orders'>) => {
-    const newCompany: Company = {
-      ...data,
-      id: `comp-${Date.now()}`,
-      orders: [],
-    };
-    setCompanies((prev) => [...prev, newCompany]);
-    setSelectedCompanyId(newCompany.id);
-    setCurrentView('company-detail');
+  const handleAddCompany = async (data: Omit<Company, 'id' | 'orders'>) => {
+    const created = await run(() => api.createCompany(data));
+    if (created) {
+      setSelectedCompanyId(created.id);
+      setCurrentView('company-detail');
+    }
   };
 
   const handleUpdateCompany = (updated: Company) => {
-    setCompanies((prev) =>
-      prev.map((c) => (c.id === updated.id ? updated : c))
-    );
+    setCompanies((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    run(() => api.updateCompany(updated));
     clearClosingOverridesForCompany(updated.id);
   };
 
   const handleDeleteCompany = (companyId: string) => {
-    setCompanies((prev) => prev.filter((c) => c.id !== companyId));
+    run(() => api.deleteCompany(companyId));
     if (selectedCompanyId === companyId) {
       setSelectedCompanyId(null);
       if (currentView === 'company-detail') {
@@ -401,6 +251,7 @@ export function App() {
     setCompanies((prev) =>
       prev.map((c) => (c.id === companyId ? { ...c, productSettings } : c))
     );
+    run(() => api.updateProductSettings(companyId, productSettings));
     clearClosingOverridesForCompany(companyId);
   };
 
@@ -411,6 +262,7 @@ export function App() {
     setCompanies((prev) =>
       prev.map((c) => (c.id === companyId ? { ...c, recurringOrders } : c))
     );
+    run(() => api.updateRecurringOrders(companyId, recurringOrders));
   };
 
   const handleConfirmQueueOrder = (
@@ -420,51 +272,13 @@ export function App() {
     period: 'morning' | 'afternoon',
     existingOrderId?: string
   ) => {
-    const skipKey = getDraftSkipKey(companyId, period, date);
-    if (skippedDrafts.includes(skipKey)) {
-      const nextSkipped = skippedDrafts.filter((k) => k !== skipKey);
-      setSkippedDrafts(nextSkipped);
-      saveSkippedProductionDrafts(nextSkipped);
-    }
-
-    setCompanies((prev) =>
-      prev.map((c) => {
-        if (c.id !== companyId) return c;
-        if (existingOrderId) {
-          return {
-            ...c,
-            orders: c.orders.map((o) =>
-              o.id === existingOrderId
-                ? { ...o, items, status: 'confirmed' as const }
-                : o
-            ),
-          };
-        }
-        const newOrder: Order = {
-          id: `ord-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          date,
-          period,
-          items,
-          status: 'confirmed',
-        };
-        return { ...c, orders: [newOrder, ...c.orders] };
-      })
+    run(() =>
+      api.confirmProduction({ companyId, items, date, period, existingOrderId })
     );
   };
 
-  const handleUnconfirmQueueOrder = (companyId: string, orderId: string) => {
-    setCompanies((prev) =>
-      prev.map((c) =>
-        c.id === companyId
-          ? {
-              ...c,
-              orders: c.orders.map((o) =>
-                o.id === orderId ? { ...o, status: 'pending' as const } : o
-              ),
-            }
-          : c
-      )
-    );
+  const handleUnconfirmQueueOrder = (_companyId: string, orderId: string) => {
+    run(() => api.unconfirmProduction(orderId));
   };
 
   const handleDeleteQueueOrder = (
@@ -475,47 +289,22 @@ export function App() {
     isDraft: boolean
   ) => {
     const skipKey = getDraftSkipKey(companyId, period, date);
-    if (!skippedDrafts.includes(skipKey)) {
-      const nextSkipped = [...skippedDrafts, skipKey];
-      setSkippedDrafts(nextSkipped);
-      saveSkippedProductionDrafts(nextSkipped);
-    }
-
-    if (!isDraft) {
-      setCompanies((prev) =>
-        prev.map((c) =>
-          c.id === companyId
-            ? { ...c, orders: c.orders.filter((o) => o.id !== orderId) }
-            : c
-        )
-      );
-    }
+    setSkippedDrafts((prev) => {
+      const next = prev.includes(skipKey) ? prev : [...prev, skipKey];
+      saveSkippedProductionDrafts(next);
+      return next;
+    });
+    run(() => api.skipProduction({ companyId, orderId, period, date, isDraft }));
   };
 
   const handleAddOrder = (orderData: Omit<Order, 'id'>) => {
     if (!selectedCompanyId) return;
-    const newOrder: Order = {
-      ...orderData,
-      id: `ord-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    };
-    setCompanies((prev) =>
-      prev.map((c) =>
-        c.id === selectedCompanyId
-          ? { ...c, orders: [newOrder, ...c.orders] }
-          : c
-      )
-    );
+    const companyId = selectedCompanyId;
+    run(() => api.createOrder(companyId, orderData));
   };
 
   const handleDeleteOrder = (orderId: string) => {
-    if (!selectedCompanyId) return;
-    setCompanies((prev) =>
-      prev.map((c) =>
-        c.id === selectedCompanyId
-          ? { ...c, orders: c.orders.filter((o) => o.id !== orderId) }
-          : c
-      )
-    );
+    run(() => api.deleteOrder(orderId));
   };
 
   const handleUpdateOrderSignature = (
@@ -523,45 +312,29 @@ export function App() {
     signature: string,
     type: 'seller' | 'buyer'
   ) => {
-    if (!selectedCompanyId) return;
-    const nowIso = new Date().toISOString();
-    setCompanies((prev) =>
-      prev.map((c) => {
-        if (c.id !== selectedCompanyId) return c;
-        return {
-          ...c,
-          orders: c.orders.map((o) => {
-            if (o.id !== orderId) return o;
-            return type === 'seller'
-              ? { ...o, sellerSignature: signature, sellerSignatureTime: nowIso }
-              : { ...o, buyerSignature: signature, buyerSignatureTime: nowIso };
-          }),
-        };
-      })
-    );
+    run(() => api.updateOrderSignature(orderId, signature, type));
   };
 
-  const handleResetData = () => {
-    Object.values(STORAGE_KEYS).forEach((k) => localStorage.removeItem(k));
-    saveSkippedProductionDrafts([]);
-    setSkippedDrafts([]);
-    setSettings(INITIAL_SETTINGS);
-    setUsers(INITIAL_USERS);
-    setProducts(INITIAL_PRODUCTS);
-    const freshCompanies = buildInitialCompanies();
-    setCompanies(freshCompanies);
-    setSelectedCompanyId(freshCompanies[0]?.id || null);
-    setCurrentView('products');
+  const handleResetData = async () => {
+    if (
+      !window.confirm(
+        'Isso apaga TODOS os dados do banco e restaura a carga inicial (inclusive usuários). Continuar?'
+      )
+    ) {
+      return;
+    }
+    setApiError('');
+    try {
+      await api.resetData();
+      localStorage.removeItem(CLOSING_OVERRIDES_KEY);
+      logout();
+    } catch (err: any) {
+      setApiError(err?.message || 'Falha ao restaurar dados.');
+    }
   };
 
   if (!currentUser) {
-    return (
-      <LoginPage
-        onLogin={(user) => setCurrentUser(user)}
-        settings={settings}
-        users={users}
-      />
-    );
+    return <LoginPage onLogin={handleLogin} settings={settings} />;
   }
 
   const selectedCompany =
@@ -582,7 +355,7 @@ export function App() {
         onClose={() => setIsSidebarOpen(false)}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onResetData={handleResetData}
-        onLogout={() => setCurrentUser(null)}
+        onLogout={logout}
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
@@ -613,6 +386,21 @@ export function App() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto">
+          {apiError && (
+            <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 flex items-start justify-between gap-3 text-sm text-red-700 print:hidden">
+              <span>{apiError}</span>
+              <button
+                type="button"
+                onClick={() => setApiError('')}
+                className="text-xs font-medium text-red-600 hover:text-red-800 cursor-pointer"
+              >
+                Fechar
+              </button>
+            </div>
+          )}
+          {isLoading && companies.length === 0 && (
+            <p className="text-sm text-slate-500 mb-4">Carregando dados...</p>
+          )}
           {currentView === 'products' && (
             <ProductManagement
               products={products}
@@ -721,20 +509,12 @@ export function App() {
         <ProfileSettingsModal
           settings={settings}
           users={users}
-          onSaveSettings={(newSettings) => setSettings(newSettings)}
-          onAddUser={(newUser) =>
-            setUsers((prev) => [
-              ...prev,
-              {
-                ...newUser,
-                id: `user-${Date.now()}`,
-                createdAt: new Date().toISOString(),
-              },
-            ])
-          }
-          onDeleteUser={(userId) =>
-            setUsers((prev) => prev.filter((u) => u.id !== userId))
-          }
+          onSaveSettings={(newSettings) => {
+            applySettings(newSettings);
+            run(() => api.saveSettings(newSettings));
+          }}
+          onAddUser={(newUser) => run(() => api.createUser(newUser))}
+          onDeleteUser={(userId) => run(() => api.deleteUser(userId))}
           onClose={() => setIsSettingsOpen(false)}
         />
       )}
