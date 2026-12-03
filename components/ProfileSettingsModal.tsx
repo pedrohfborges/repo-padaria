@@ -251,12 +251,12 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
             onClose={() => setSuccessMessage(null)}
           />
 
-          {errorMessage && (
-            <div className="mb-4 px-4 py-2.5 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2 text-xs font-medium text-red-700">
-              <ExclamationCircleIcon className="h-4 w-4 shrink-0" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
+          <SaveSuccessPopup
+            variant="error"
+            title="Verifique os dados"
+            message={errorMessage}
+            onClose={() => setErrorMessage(null)}
+          />
 
           {cnpjFeedback && !errorMessage && (
             <div className="mb-4 px-4 py-2.5 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2 text-xs font-medium text-emerald-700">

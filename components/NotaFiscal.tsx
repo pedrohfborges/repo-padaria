@@ -9,7 +9,6 @@ import {
   MagnifyingGlassIcon,
   ArrowDownTrayIcon,
   CheckCircleIcon,
-  ExclamationCircleIcon,
   XMarkIcon,
 } from './Icons';
 import { buildNFeItems, generateNFeXML } from '../services/nfeService';
@@ -356,12 +355,12 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
         </div>
       </Card>
 
-      {errorMessage && (
-        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-xs font-medium flex items-center gap-2">
-          <ExclamationCircleIcon className="h-4 w-4 shrink-0" />
-          <span>{errorMessage}</span>
-        </div>
-      )}
+      <SaveSuccessPopup
+        variant="error"
+        title="Não foi possível emitir a NF-e"
+        message={errorMessage}
+        onClose={() => setErrorMessage(null)}
+      />
 
       <SaveSuccessPopup
         title="NF-e gerada com sucesso!"

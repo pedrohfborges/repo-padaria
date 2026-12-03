@@ -429,11 +429,12 @@ const CompanyModal = ({
               </>
             )}
 
-            {validationError && (
-              <div className="bg-red-50 border border-red-200 px-3.5 py-2 rounded-lg text-xs font-medium text-red-700">
-                {validationError}
-              </div>
-            )}
+            <SaveSuccessPopup
+              variant="error"
+              title="Verifique os dados"
+              message={validationError}
+              onClose={() => setValidationError(null)}
+            />
 
             <div className="grid grid-cols-12 gap-3">
               <div className="col-span-8 sm:col-span-9">

@@ -103,6 +103,14 @@
           stroke-dashoffset: 0;
         }
       }
+      @keyframes crossLineDraw {
+        0% {
+          stroke-dashoffset: 32;
+        }
+        100% {
+          stroke-dashoffset: 0;
+        }
+      }
       @keyframes checkBadgePop {
         0% {
           transform: scale(1);
@@ -141,6 +149,16 @@
         stroke-dashoffset: 48;
         animation: checkMarkDraw 280ms cubic-bezier(0.65, 0, 0.45, 1) 340ms forwards;
       }
+      .animate-cross-line-1 {
+        stroke-dasharray: 32;
+        stroke-dashoffset: 32;
+        animation: crossLineDraw 210ms cubic-bezier(0.65, 0, 0.45, 1) 320ms forwards;
+      }
+      .animate-cross-line-2 {
+        stroke-dasharray: 32;
+        stroke-dashoffset: 32;
+        animation: crossLineDraw 210ms cubic-bezier(0.65, 0, 0.45, 1) 450ms forwards;
+      }
       .animate-check-badge-pop {
         animation: checkBadgePop 260ms ease-out 460ms both;
       }
@@ -156,7 +174,9 @@
           animation: none;
         }
         .animate-check-circle,
-        .animate-check-mark {
+        .animate-check-mark,
+        .animate-cross-line-1,
+        .animate-cross-line-2 {
           animation: none;
           stroke-dashoffset: 0;
         }

@@ -770,12 +770,12 @@ const GeneralDataTab = ({
           </>
         )}
 
-        {validationError && (
-          <div className="bg-red-50 border border-red-200 px-3.5 py-2.5 rounded-lg text-xs font-medium text-red-700 flex items-center gap-2">
-            <ExclamationCircleIcon className="h-4 w-4 shrink-0" />
-            <span>{validationError}</span>
-          </div>
-        )}
+        <SaveSuccessPopup
+          variant="error"
+          title="Verifique os dados"
+          message={validationError}
+          onClose={() => setValidationError(null)}
+        />
 
         {cnpjFeedback && !validationError && (
           <div className="bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 rounded-lg text-xs font-medium text-emerald-700 flex items-center gap-2">
