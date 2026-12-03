@@ -173,7 +173,7 @@ const MonthlyClosingReport: React.FC<MonthlyClosingReportProps> = ({
       {/* Controls Card */}
       <Card className="p-4 sm:p-5 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3.5 items-end">
-          <div className="lg:col-span-3">
+          <div className="lg:col-span-5">
             <label className="block text-xs font-medium text-slate-600 mb-1.5">
               Cliente
             </label>
@@ -191,7 +191,7 @@ const MonthlyClosingReport: React.FC<MonthlyClosingReportProps> = ({
             </select>
           </div>
 
-          <div className="lg:col-span-3">
+          <div className="lg:col-span-4">
             <label className="block text-xs font-medium text-slate-600 mb-1.5">
               Mês de Fechamento
             </label>
@@ -206,50 +206,7 @@ const MonthlyClosingReport: React.FC<MonthlyClosingReportProps> = ({
             </div>
           </div>
 
-          <div className="lg:col-span-4">
-            <label className="block text-xs font-medium text-slate-600 mb-1.5">
-              Turno
-            </label>
-            <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200/70">
-              <button
-                type="button"
-                onClick={() => setSelectedPeriod('all')}
-                className={`py-1.5 px-2 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                  selectedPeriod === 'all'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Todos
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedPeriod('morning')}
-                className={`inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                  selectedPeriod === 'morning'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <SunIcon className="h-3.5 w-3.5 text-amber-500 shrink-0" />
-                <span>Manhã</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedPeriod('afternoon')}
-                className={`inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                  selectedPeriod === 'afternoon'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <MoonIcon className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                <span>Tarde</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-3">
             <label className="block text-xs font-medium text-slate-600 mb-1.5">
               Vencimento (rodapé)
             </label>
@@ -263,7 +220,48 @@ const MonthlyClosingReport: React.FC<MonthlyClosingReportProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100">
+        <nav
+          aria-label="Filtrar turno do fechamento"
+          className="flex items-center gap-6 border-b border-slate-200 overflow-x-auto pt-1"
+        >
+          <button
+            type="button"
+            onClick={() => setSelectedPeriod('all')}
+            className={`pb-2.5 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
+              selectedPeriod === 'all'
+                ? 'border-orange-600 text-orange-600 font-semibold'
+                : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
+            }`}
+          >
+            Todos os turnos
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedPeriod('morning')}
+            className={`inline-flex items-center gap-1.5 pb-2.5 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
+              selectedPeriod === 'morning'
+                ? 'border-orange-600 text-orange-600 font-semibold'
+                : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
+            }`}
+          >
+            <SunIcon className="h-4 w-4 shrink-0" />
+            <span>Manhã</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedPeriod('afternoon')}
+            className={`inline-flex items-center gap-1.5 pb-2.5 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
+              selectedPeriod === 'afternoon'
+                ? 'border-orange-600 text-orange-600 font-semibold'
+                : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
+            }`}
+          >
+            <MoonIcon className="h-4 w-4 shrink-0" />
+            <span>Tarde</span>
+          </button>
+        </nav>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
           <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
             <input
               type="checkbox"

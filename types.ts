@@ -94,10 +94,8 @@ export interface Company {
 export interface Product {
   id: string;
   name: string;
-  category: string;
   ncm?: string;
   cfop?: string;
-  unit?: string;
   gramsPerUnit?: number;
 }
 

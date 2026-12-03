@@ -63,12 +63,102 @@
         from { opacity: 0; }
         to { opacity: 1; }
       }
+      @keyframes popupSpring {
+        0% {
+          opacity: 0;
+          transform: scale(0.86) translateY(10px);
+        }
+        65% {
+          opacity: 1;
+          transform: scale(1.02) translateY(-1px);
+        }
+        100% {
+          opacity: 1;
+          transform: scale(1) translateY(0);
+        }
+      }
+      @keyframes checkRingPulse {
+        0% {
+          opacity: 0.65;
+          transform: scale(0.85);
+        }
+        100% {
+          opacity: 0;
+          transform: scale(1.65);
+        }
+      }
+      @keyframes checkCircleDraw {
+        0% {
+          stroke-dashoffset: 166;
+        }
+        100% {
+          stroke-dashoffset: 0;
+        }
+      }
+      @keyframes checkMarkDraw {
+        0% {
+          stroke-dashoffset: 48;
+        }
+        100% {
+          stroke-dashoffset: 0;
+        }
+      }
+      @keyframes checkBadgePop {
+        0% {
+          transform: scale(1);
+        }
+        50% {
+          transform: scale(1.09);
+        }
+        100% {
+          transform: scale(1);
+        }
+      }
+      @keyframes progressShrink {
+        from {
+          transform: scaleX(1);
+        }
+        to {
+          transform: scaleX(0);
+        }
+      }
       .animate-fade-in {
         animation: fadeIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
       }
+      .animate-popup-spring {
+        animation: popupSpring 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+      }
+      .animate-check-ring-pulse {
+        animation: checkRingPulse 800ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+      }
+      .animate-check-circle {
+        stroke-dasharray: 166;
+        stroke-dashoffset: 166;
+        animation: checkCircleDraw 420ms cubic-bezier(0.65, 0, 0.45, 1) 80ms forwards;
+      }
+      .animate-check-mark {
+        stroke-dasharray: 48;
+        stroke-dashoffset: 48;
+        animation: checkMarkDraw 280ms cubic-bezier(0.65, 0, 0.45, 1) 340ms forwards;
+      }
+      .animate-check-badge-pop {
+        animation: checkBadgePop 260ms ease-out 460ms both;
+      }
+      .animate-progress-shrink {
+        animation: progressShrink 2400ms linear forwards;
+      }
       @media (prefers-reduced-motion: reduce) {
-        .animate-fade-in {
+        .animate-fade-in,
+        .animate-popup-spring,
+        .animate-check-ring-pulse,
+        .animate-check-badge-pop,
+        .animate-progress-shrink {
           animation: none;
+        }
+        .animate-check-circle,
+        .animate-check-mark {
+          animation: none;
+          stroke-dashoffset: 0;
         }
       }
       @media print {

@@ -35,9 +35,9 @@ const saveToLocalStorage = <T,>(key: string, value: T) => {
 };
 
 const initialProducts: Product[] = [
-  { id: 'prod-1', name: 'Pão Francês', category: 'Pães', ncm: '19059090', cfop: '5102', unit: 'UNID', gramsPerUnit: 50 },
-  { id: 'prod-2', name: 'Pão de Queijo', category: 'Pães', ncm: '19059090', cfop: '5102', unit: 'UNID', gramsPerUnit: 50 },
-  { id: 'prod-3', name: 'Bolo de Cenoura', category: 'Bolos', ncm: '19059090', cfop: '5102', unit: 'UNID', gramsPerUnit: 400 },
+  { id: 'prod-1', name: 'Pão Francês', ncm: '19059090', cfop: '5102', gramsPerUnit: 50 },
+  { id: 'prod-2', name: 'Pão de Queijo', ncm: '19059090', cfop: '5102', gramsPerUnit: 50 },
+  { id: 'prod-3', name: 'Bolo de Cenoura', ncm: '19059090', cfop: '5102', gramsPerUnit: 400 },
 ];
 
 const initialCompanies: Company[] = [

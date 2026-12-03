@@ -8,6 +8,7 @@ import {
   RecurringOrderConfig,
 } from '../types';
 import Button from './common/Button';
+import SaveSuccessPopup from './common/SaveSuccessPopup';
 import {
   TrashIcon,
   XMarkIcon,
@@ -222,18 +223,31 @@ const AddOrderModal = ({
   const handleLoadPreferred = (period: 'morning' | 'afternoon') => {
     if (recurringOrders) {
       const selectedDate = new Date(orderDate + 'T12:00:00Z');
-      const dayOfWeek = selectedDate.getDay();
-      const config = recurringOrders.find((c) => {
-        if (c.period !== period) return false;
-        if (c.recurrence.type === 'daily') return true;
-        if (c.recurrence.type === 'weekdays') return dayOfWeek >= 1 && dayOfWeek <= 5;
-        if (c.recurrence.type === 'custom' && c.recurrence.daysOfWeek)
-          return c.recurrence.daysOfWeek.includes(dayOfWeek);
-        return false;
+      const dayOfWeek = selectedDate.getUTCDay();
+      const merged = new Map<string, number>();
+
+      recurringOrders.forEach((c) => {
+        if (c.period !== period) return;
+        const applies =
+          c.recurrence.type === 'daily' ||
+          (c.recurrence.type === 'weekdays' && dayOfWeek >= 1 && dayOfWeek <= 5) ||
+          (c.recurrence.type === 'weekends' && (dayOfWeek === 0 || dayOfWeek === 6)) ||
+          (c.recurrence.type === 'custom' && Boolean(c.recurrence.daysOfWeek?.includes(dayOfWeek)));
+
+        if (!applies) return;
+        c.items.forEach((it) => {
+          if (!it.productName || it.quantity <= 0) return;
+          merged.set(it.productName, (merged.get(it.productName) || 0) + it.quantity);
+        });
       });
 
-      if (config && config.items.length > 0) {
-        setItems(config.items.map((it) => ({ productName: it.productName, quantity: it.quantity })));
+      const loadedItems = Array.from(merged.entries()).map(([productName, quantity]) => ({
+        productName,
+        quantity,
+      }));
+
+      if (loadedItems.length > 0) {
+        setItems(loadedItems);
       }
     }
   };
@@ -539,7 +553,6 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
 
   const showSuccess = (msg: string) => {
     setSuccessMessage(msg);
-    setTimeout(() => setSuccessMessage(null), 3000);
   };
 
   const handleCompanySelect = (id: string) => {
@@ -687,8 +700,11 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pt-2 border-t border-slate-100">
+          <nav
+            aria-label="Período de pedidos"
+            className="flex items-center gap-5 border-b border-slate-200 overflow-x-auto"
+          >
             {(
               [
                 { id: 'all', label: 'Todo período' },
@@ -702,10 +718,10 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
                 key={opt.id}
                 type="button"
                 onClick={() => applyPreset(opt.id)}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                className={`pb-2.5 text-xs whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
                   activePreset === opt.id
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 hover:text-slate-900'
+                    ? 'border-orange-600 text-orange-600 font-semibold'
+                    : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
                 }`}
               >
                 {opt.label}
@@ -716,12 +732,12 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
               <button
                 type="button"
                 onClick={() => applyPreset('all')}
-                className="px-2 py-1 rounded-md text-xs font-medium text-orange-600 hover:bg-orange-50 transition-colors cursor-pointer"
+                className="pb-2.5 text-xs font-medium text-orange-600 hover:text-orange-700 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Limpar datas
               </button>
             )}
-          </div>
+          </nav>
 
           <div className="flex flex-wrap items-center gap-3 justify-between sm:justify-end">
             {selectedCompany && (
@@ -757,12 +773,10 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
         </div>
       )}
 
-      {successMessage && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-2.5 rounded-lg text-xs font-medium flex items-center gap-2">
-          <CheckCircleIcon className="h-4 w-4 shrink-0" />
-          <span>{successMessage}</span>
-        </div>
-      )}
+      <SaveSuccessPopup
+        message={successMessage}
+        onClose={() => setSuccessMessage(null)}
+      />
 
       {/* Orders List */}
       {selectedCompany ? (

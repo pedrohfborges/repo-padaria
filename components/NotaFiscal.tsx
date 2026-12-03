@@ -1,15 +1,20 @@
 import React, { useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { Company, Product, SystemSettings } from '../types';
 import Card from './common/Card';
 import Button from './common/Button';
+import SaveSuccessPopup from './common/SaveSuccessPopup';
 import {
   DocumentTextIcon,
   MagnifyingGlassIcon,
   ArrowDownTrayIcon,
   CheckCircleIcon,
   ExclamationCircleIcon,
+  XMarkIcon,
 } from './Icons';
 import { buildNFeItems, generateNFeXML } from '../services/nfeService';
+import { getProductGramsPerUnit } from '../src/lib/pricing';
+import { validateCNPJ } from '../src/lib/validations';
 
 interface NotaFiscalProps {
   companies: Company[];
@@ -37,6 +42,7 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
   const [endDate, setEndDate] = useState<string>(() => getTodayLocal());
   const [additionalInfo, setAdditionalInfo] = useState<string>('');
   const [generatedXml, setGeneratedXml] = useState<string | null>(null);
+  const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -44,10 +50,12 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
 
   const matchingOrders = useMemo(() => {
     if (!selectedCompany) return [];
-    return selectedCompany.orders.filter((o) => {
-      const d = o.date.split('T')[0];
-      return d >= startDate && d <= endDate && o.status === 'confirmed';
-    });
+    return selectedCompany.orders
+      .filter((o) => {
+        const d = o.date.split('T')[0];
+        return d >= startDate && d <= endDate && o.status === 'confirmed';
+      })
+      .sort((a, b) => a.date.localeCompare(b.date));
   }, [selectedCompany, startDate, endDate]);
 
   const consolidatedItems = useMemo(() => {
@@ -60,14 +68,50 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
     [consolidatedItems]
   );
 
-  const handleGenerate = () => {
+  const totalNFeUnits = useMemo(
+    () => consolidatedItems.reduce((sum, item) => sum + item.totalUnits, 0),
+    [consolidatedItems]
+  );
+
+  const totalNFeKg = useMemo(
+    () => consolidatedItems.reduce((sum, item) => sum + item.totalKg, 0),
+    [consolidatedItems]
+  );
+
+  const formatDateBR = (dateStr: string) => {
+    const [y, m, d] = dateStr.split('T')[0].split('-');
+    return `${d}/${m}/${y}`;
+  };
+
+  const handleOpenConfirmModal = () => {
     if (!selectedCompany) return;
     setErrorMessage(null);
+
+    if (!validateCNPJ(settings.cnpj || '')) {
+      setErrorMessage(
+        'CNPJ da empresa emitente inválido ou não configurado. Atualize em Configurações do Sistema.'
+      );
+      return;
+    }
+
+    if (!(settings.ie || '').replace(/\D/g, '')) {
+      setErrorMessage(
+        'Inscrição Estadual (IE) da empresa emitente é obrigatória para emitir NF-e. Preencha em Configurações do Sistema.'
+      );
+      return;
+    }
 
     if (matchingOrders.length === 0) {
       setErrorMessage('Nenhum pedido confirmado encontrado para este cliente no período.');
       return;
     }
+
+    setIsConfirmModalOpen(true);
+  };
+
+  const handleConfirmGenerate = () => {
+    if (!selectedCompany || matchingOrders.length === 0) return;
+    setErrorMessage(null);
 
     const nextNF = settings.nextNF || 1;
     const serie = 1;
@@ -82,11 +126,11 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
       { additionalInfo }
     );
     setGeneratedXml(xml);
+    setIsConfirmModalOpen(false);
 
     onUpdateSettings({ ...settings, nextNF: nextNF + 1 });
 
-    setSuccessMessage(`XML da NF-e #${nextNF} gerado com sucesso.`);
-    setTimeout(() => setSuccessMessage(null), 5000);
+    setSuccessMessage(`XML da NF-e #${nextNF} gerado e pronto para download.`);
   };
 
   const handleDownload = () => {
@@ -305,7 +349,7 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
             )}
           </div>
 
-          <Button onClick={handleGenerate} disabled={!selectedCompanyId}>
+          <Button onClick={handleOpenConfirmModal} disabled={!selectedCompanyId}>
             <DocumentTextIcon className="h-4 w-4" />
             Gerar XML da NF-e
           </Button>
@@ -319,12 +363,11 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
         </div>
       )}
 
-      {successMessage && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-3 rounded-lg text-xs font-medium flex items-center gap-2">
-          <CheckCircleIcon className="h-4 w-4 shrink-0" />
-          <span>{successMessage}</span>
-        </div>
-      )}
+      <SaveSuccessPopup
+        title="NF-e gerada com sucesso!"
+        message={successMessage}
+        onClose={() => setSuccessMessage(null)}
+      />
 
       {generatedXml && (
         <Card className="p-6 space-y-4">
@@ -357,6 +400,293 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
           </p>
         </div>
       )}
+
+      {isConfirmModalOpen &&
+        selectedCompany &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+            onClick={() => setIsConfirmModalOpen(false)}
+          >
+            <div
+              className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="h-10 w-10 rounded-xl bg-orange-50 border border-orange-200 text-orange-600 flex items-center justify-center shrink-0">
+                    <DocumentTextIcon className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base font-display font-bold text-slate-900 truncate">
+                      Conferência de Emissão — NF-e nº {settings.nextNF || 1}
+                    </h3>
+                    <p className="text-xs text-slate-500 truncate">
+                      Série 1 · {selectedCompany.name} ·{' '}
+                      <span className="font-mono">
+                        {selectedCompany.type === 'PJ'
+                          ? selectedCompany.cnpj
+                          : selectedCompany.cpf}
+                      </span>{' '}
+                      · {formatDateBR(startDate)} a {formatDateBR(endDate)}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsConfirmModalOpen(false)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  <XMarkIcon className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="p-6 overflow-y-auto space-y-6 flex-1">
+                <div className="grid grid-cols-2 lg:grid-cols-4 border border-slate-200 rounded-xl overflow-hidden divide-y lg:divide-y-0 lg:divide-x divide-slate-200 bg-slate-50/50">
+                  <div className="p-4">
+                    <p className="text-xs text-slate-500">Pedidos no Período</p>
+                    <p className="text-lg font-bold text-slate-900 font-mono tabular-nums mt-0.5">
+                      {matchingOrders.length}
+                    </p>
+                  </div>
+                  <div className="p-4">
+                    <p className="text-xs text-slate-500">Unidades Somadas</p>
+                    <p className="text-lg font-bold text-slate-900 font-mono tabular-nums mt-0.5">
+                      {totalNFeUnits} un
+                    </p>
+                  </div>
+                  <div className="p-4">
+                    <p className="text-xs text-slate-500">Peso Total Estimado</p>
+                    <p className="text-lg font-bold text-slate-900 font-mono tabular-nums mt-0.5">
+                      {totalNFeKg.toLocaleString('pt-BR', {
+                        minimumFractionDigits: 3,
+                        maximumFractionDigits: 3,
+                      })}{' '}
+                      kg
+                    </p>
+                  </div>
+                  <div className="p-4">
+                    <p className="text-xs text-slate-500">Valor Total da NF-e</p>
+                    <p className="text-lg font-bold text-orange-600 font-mono tabular-nums mt-0.5">
+                      {totalNFeValue.toLocaleString('pt-BR', {
+                        style: 'currency',
+                        currency: 'BRL',
+                      })}
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-2.5">
+                    <h4 className="text-sm font-display font-bold text-slate-900">
+                      Planilha Consolidada da Nota (Itens do XML)
+                    </h4>
+                    <span className="text-xs text-slate-500">
+                      Valores, modelo de cobrança e unidade fiscal (UN ou KG) conforme Tabela de Preços
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                          <th className="py-2.5 px-3 text-center">#</th>
+                          <th className="py-2.5 px-3">Produto</th>
+                          <th className="py-2.5 px-3">NCM</th>
+                          <th className="py-2.5 px-3">CFOP</th>
+                          <th className="py-2.5 px-3 text-right">Unid. Pedidas</th>
+                          <th className="py-2.5 px-3 text-right">Peso Total</th>
+                          <th className="py-2.5 px-3 text-center">Modelo de Cobrança</th>
+                          <th className="py-2.5 px-3 text-center">Unid. NF-e</th>
+                          <th className="py-2.5 px-3 text-right">Qtd. XML</th>
+                          <th className="py-2.5 px-3 text-right">Valor Unit.</th>
+                          <th className="py-2.5 px-3 text-right">Subtotal</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {consolidatedItems.map((item, idx) => (
+                          <tr key={item.productName} className="hover:bg-slate-50/70">
+                            <td className="py-2.5 px-3 text-center font-mono text-slate-500">
+                              {idx + 1}
+                            </td>
+                            <td className="py-2.5 px-3 font-medium text-slate-900">
+                              {item.productName}{' '}
+                              <span className="text-slate-400 font-mono">
+                                ({item.gramsPerUnit}g)
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 font-mono text-slate-600">
+                              {item.ncm}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono text-slate-600">
+                              {item.cfop}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-800">
+                              {item.totalUnits}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
+                              {item.totalKg.toLocaleString('pt-BR', {
+                                minimumFractionDigits: 3,
+                                maximumFractionDigits: 3,
+                              })}{' '}
+                              kg
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-medium text-slate-700">
+                              {item.uCom === 'KG' ? 'Por Peso (KG)' : 'Por Unidade'}
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-800">
+                              {item.uCom}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-800">
+                              {item.qCom.toFixed(4)} {item.uCom}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
+                              {item.vUnCom.toLocaleString('pt-BR', {
+                                style: 'currency',
+                                currency: 'BRL',
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 4,
+                              })}
+                              /{item.uCom.toLowerCase()}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-slate-900">
+                              {item.total.toLocaleString('pt-BR', {
+                                style: 'currency',
+                                currency: 'BRL',
+                              })}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-slate-50 border-t border-slate-200 font-bold text-slate-900">
+                          <td colSpan={4} className="py-3 px-3">
+                            TOTAL GERAL DA NF-e
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono tabular-nums">
+                            {totalNFeUnits}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono tabular-nums">
+                            {totalNFeKg.toLocaleString('pt-BR', {
+                              minimumFractionDigits: 3,
+                              maximumFractionDigits: 3,
+                            })}{' '}
+                            kg
+                          </td>
+                          <td
+                            colSpan={4}
+                            className="py-3 px-3 text-right text-slate-500 font-medium"
+                          >
+                            Valor dos Produtos / Nota
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono tabular-nums text-orange-600 text-sm">
+                            {totalNFeValue.toLocaleString('pt-BR', {
+                              style: 'currency',
+                              currency: 'BRL',
+                            })}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-2.5">
+                    <h4 className="text-sm font-display font-bold text-slate-900">
+                      Detalhamento dos Pedidos no Período ({matchingOrders.length})
+                    </h4>
+                    <span className="text-xs text-slate-500">
+                      Relação diária de pedidos confirmados incluídos nesta nota
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                          <th className="py-2.5 px-3">Data</th>
+                          <th className="py-2.5 px-3">Turno</th>
+                          <th className="py-2.5 px-3">Itens do Pedido</th>
+                          <th className="py-2.5 px-3 text-right">Peso</th>
+                          <th className="py-2.5 px-3 text-right">Valor</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {matchingOrders.map((order) => {
+                          const orderKg = order.items.reduce((sum, it) => {
+                            const prod = products.find((p) => p.name === it.productName);
+                            const grams =
+                              it.gramsPerUnit || getProductGramsPerUnit(prod);
+                            return sum + (it.quantity * grams) / 1000;
+                          }, 0);
+                          const orderVal = order.items.reduce(
+                            (sum, it) => sum + it.quantity * (it.price || 0),
+                            0
+                          );
+                          return (
+                            <tr key={order.id} className="hover:bg-slate-50/70">
+                              <td className="py-2 px-3 font-mono text-slate-700">
+                                {formatDateBR(order.date)}
+                              </td>
+                              <td className="py-2 px-3 text-slate-700">
+                                {order.period === 'afternoon' ? 'Tarde' : 'Manhã'}
+                              </td>
+                              <td className="py-2 px-3 text-slate-800">
+                                {order.items
+                                  .map((it) => `${it.productName}: ${it.quantity} un`)
+                                  .join(' · ')}
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700">
+                                {orderKg.toLocaleString('pt-BR', {
+                                  minimumFractionDigits: 3,
+                                  maximumFractionDigits: 3,
+                                })}{' '}
+                                kg
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold text-slate-900">
+                                {orderVal.toLocaleString('pt-BR', {
+                                  style: 'currency',
+                                  currency: 'BRL',
+                                })}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <p className="text-xs text-slate-500">
+                  <strong>Emitente:</strong> {settings.companyName} ·{' '}
+                  <span className="font-mono">{settings.cnpj}</span> · IE:{' '}
+                  <span className="font-mono">{settings.ie || 'Não informada'}</span>
+                </p>
+              </div>
+
+              <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+                <p className="text-xs text-slate-500">
+                  Ao confirmar, o XML da NF-e #{settings.nextNF || 1} será gerado e a próxima numeração avançará para #{(settings.nextNF || 1) + 1}.
+                </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setIsConfirmModalOpen(false)}
+                  >
+                    Cancelar
+                  </Button>
+                  <Button type="button" onClick={handleConfirmGenerate}>
+                    <CheckCircleIcon className="h-4 w-4" />
+                    Confirmar e Gerar XML da NF-e
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

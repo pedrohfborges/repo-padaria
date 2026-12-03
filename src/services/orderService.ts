@@ -54,9 +54,22 @@ export const getLocalDateString = (offsetDays = 0): string => {
   return `${year}-${month}-${day}`;
 };
 
+export const recurrenceAppliesToDay = (
+  recurrence: { type: string; daysOfWeek?: number[] },
+  targetDay: number
+): boolean => {
+  if (recurrence.type === 'daily') return true;
+  if (recurrence.type === 'weekdays') return targetDay >= 1 && targetDay <= 5;
+  if (recurrence.type === 'weekends') return targetDay === 0 || targetDay === 6;
+  if (recurrence.type === 'custom' && recurrence.daysOfWeek) {
+    return recurrence.daysOfWeek.includes(targetDay);
+  }
+  return false;
+};
+
 /**
  * Retorna todos os itens da fila de Produção & Recorrência para uma data (e opcionalmente turno).
- * Respeita pedidos reais (pendentes ou confirmados), recorrências e exclusões salvas.
+ * Respeita pedidos reais (pendentes ou confirmados), múltiplas recorrências e exclusões salvas.
  */
 export const getProductionOrdersForDate = (
   companies: Company[],
@@ -88,38 +101,44 @@ export const getProductionOrdersForDate = (
           });
         });
       } else if (!skippedDrafts.includes(getDraftSkipKey(company.id, p, dateStr))) {
-        company.recurringOrders?.forEach((config) => {
-          if (config.period === p) {
-            let applies = false;
-            if (config.recurrence.type === 'daily') {
-              applies = true;
-            } else if (config.recurrence.type === 'weekdays') {
-              applies = targetDay >= 1 && targetDay <= 5;
-            } else if (config.recurrence.type === 'custom' && config.recurrence.daysOfWeek) {
-              applies = config.recurrence.daysOfWeek.includes(targetDay);
-            }
+        const mergedItemsMap = new Map<string, number>();
 
-            if (applies && config.items.length > 0) {
-              list.push({
-                company,
-                order: {
-                  id: `draft-${company.id}-${p}-${dateStr}`,
-                  date: dateStr,
-                  items: config.items.map((it, idx) => ({
-                    id: `item-${idx}`,
-                    productName: it.productName,
-                    quantity: it.quantity,
-                    price: 0,
-                  })),
-                  status: 'pending',
-                  period: p,
-                },
-                isDraft: true,
-                isConfirmed: false,
-              });
-            }
-          }
+        company.recurringOrders?.forEach((config) => {
+          if (config.period !== p) return;
+          if (!recurrenceAppliesToDay(config.recurrence, targetDay)) return;
+
+          config.items.forEach((it) => {
+            if (!it.productName || it.quantity <= 0) return;
+            mergedItemsMap.set(
+              it.productName,
+              (mergedItemsMap.get(it.productName) || 0) + it.quantity
+            );
+          });
         });
+
+        const consolidatedItems = Array.from(mergedItemsMap.entries()).map(
+          ([productName, quantity], idx) => ({
+            id: `item-${idx}`,
+            productName,
+            quantity,
+            price: 0,
+          })
+        );
+
+        if (consolidatedItems.length > 0) {
+          list.push({
+            company,
+            order: {
+              id: `draft-${company.id}-${p}-${dateStr}`,
+              date: dateStr,
+              items: consolidatedItems,
+              status: 'pending',
+              period: p,
+            },
+            isDraft: true,
+            isConfirmed: false,
+          });
+        }
       }
     });
   });

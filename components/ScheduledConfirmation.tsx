@@ -533,9 +533,17 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
     updateSkippedDrafts((prev) => prev.filter((k) => k !== skipKey));
     onDeleteOrder(item.order.id, item.company.id);
 
-    const hasRecurringConfig = item.company.recurringOrders?.some(
-      (r: any) => r.period === item.order.period
-    );
+    const targetDay = new Date(item.order.date + 'T12:00:00Z').getUTCDay();
+    const hasRecurringConfig = item.company.recurringOrders?.some((r: any) => {
+      if (r.period !== item.order.period) return false;
+      if (r.recurrence?.type === 'daily') return true;
+      if (r.recurrence?.type === 'weekdays') return targetDay >= 1 && targetDay <= 5;
+      if (r.recurrence?.type === 'weekends') return targetDay === 0 || targetDay === 6;
+      if (r.recurrence?.type === 'custom' && r.recurrence?.daysOfWeek) {
+        return r.recurrence.daysOfWeek.includes(targetDay);
+      }
+      return false;
+    });
     if (!hasRecurringConfig) {
       onAddManualOrder(
         {
@@ -708,84 +716,92 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
           />
         )}
 
-        {/* Unified Toolbar */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-3 py-1.5">
-              <CalendarDaysIcon className="h-4 w-4 text-slate-400" />
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="bg-transparent text-sm font-medium text-slate-800 outline-none cursor-pointer"
-              />
-            </div>
+        {/* Unified Toolbar + Underline Shift Tabs */}
+        <div className="space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-3 py-1.5 shrink-0">
+                <CalendarDaysIcon className="h-4 w-4 text-slate-400 shrink-0" />
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => setSelectedDate(e.target.value)}
+                  className="bg-transparent text-sm font-medium text-slate-800 outline-none cursor-pointer"
+                />
+              </div>
 
-            <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-lg">
-              <button
-                type="button"
-                onClick={() => setSelectedPeriod('morning')}
-                className={`flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                  selectedPeriod === 'morning'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <SunIcon className="h-3.5 w-3.5 text-amber-500" />
-                <span>Manhã</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedPeriod('afternoon')}
-                className={`flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                  selectedPeriod === 'afternoon'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <MoonIcon className="h-3.5 w-3.5 text-indigo-500" />
-                <span>Tarde</span>
-              </button>
-            </div>
-
-            <span className="text-xs text-slate-500 capitalize">
-              {formatReadableDate(selectedDate)}
-              <span aria-hidden="true" className="mx-1.5">·</span>
-              <span className="font-mono tabular-nums font-medium text-slate-700">
-                {selectedDatePending.length} pendente(s)
+              <span className="text-xs text-slate-500 capitalize truncate">
+                {formatReadableDate(selectedDate)}
+                <span aria-hidden="true" className="mx-1.5">·</span>
+                <span className="font-mono tabular-nums font-medium text-slate-700">
+                  {selectedDatePending.length} pendente(s)
+                </span>
               </span>
-            </span>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 overflow-x-auto">
+              <Button
+                variant="secondary"
+                className="px-3 py-2 text-xs whitespace-nowrap shrink-0"
+                onClick={() => handleOpenAdHoc(selectedDate, selectedPeriod)}
+              >
+                <PlusIcon className="h-4 w-4 shrink-0" />
+                Adicionar Pedido
+              </Button>
+
+              <Button
+                variant="secondary"
+                className="px-3 py-2 text-xs whitespace-nowrap shrink-0"
+                onClick={() =>
+                  handlePrintColumn(selectedDatePending.concat(selectedDateConfirmed))
+                }
+                disabled={totalCount === 0}
+                title="Imprimir notinhas de todos os pedidos deste turno"
+              >
+                <PrinterIcon className="h-4 w-4 shrink-0" />
+                Imprimir Notinhas
+              </Button>
+
+              <Button
+                className="px-3.5 py-2 text-xs whitespace-nowrap shrink-0 sm:ml-1"
+                onClick={() => handleConfirmList(selectedDatePending)}
+                disabled={selectedDatePending.length === 0}
+              >
+                <CheckCircleIcon className="h-4 w-4 shrink-0" />
+                Confirmar Tudo
+              </Button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="secondary"
-              onClick={() => handleOpenAdHoc(selectedDate, selectedPeriod)}
+          <nav
+            aria-label="Turno de produção"
+            className="flex items-center gap-6 border-b border-slate-200 overflow-x-auto"
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedPeriod('morning')}
+              className={`inline-flex items-center gap-2 pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
+                selectedPeriod === 'morning'
+                  ? 'border-orange-600 text-orange-600 font-semibold'
+                  : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
+              }`}
             >
-              <PlusIcon className="h-4 w-4" />
-              Adicionar Pedido
-            </Button>
-
-            <Button
-              variant="secondary"
-              onClick={() =>
-                handlePrintColumn(selectedDatePending.concat(selectedDateConfirmed))
-              }
-              disabled={totalCount === 0}
-              title="Imprimir notinhas de todos os pedidos deste turno"
+              <SunIcon className="h-4 w-4" />
+              <span>Turno da Manhã</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedPeriod('afternoon')}
+              className={`inline-flex items-center gap-2 pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
+                selectedPeriod === 'afternoon'
+                  ? 'border-orange-600 text-orange-600 font-semibold'
+                  : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
+              }`}
             >
-              <PrinterIcon className="h-4 w-4" />
-              Imprimir Notinhas
-            </Button>
-
-            <Button
-              onClick={() => handleConfirmList(selectedDatePending)}
-              disabled={selectedDatePending.length === 0}
-            >
-              <CheckCircleIcon className="h-4 w-4" />
-              Confirmar Tudo
-            </Button>
-          </div>
+              <MoonIcon className="h-4 w-4" />
+              <span>Turno da Tarde</span>
+            </button>
+          </nav>
         </div>
 
         {/* Production Summary Strip */}

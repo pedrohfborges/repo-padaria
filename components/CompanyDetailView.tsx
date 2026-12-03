@@ -1,10 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { Company, Product, CompanyProductSetting, ProductPriceUnit } from '../types';
-import { PencilIcon, ChevronLeftIcon, CheckCircleIcon, ExclamationCircleIcon, DocumentTextIcon } from './Icons';
+import {
+  ChevronLeftIcon,
+  CheckCircleIcon,
+  ExclamationCircleIcon,
+  ArrowDownTrayIcon,
+} from './Icons';
 import Card from './common/Card';
 import Input from './common/Input';
 import Button from './common/Button';
 import Avatar from './common/Avatar';
+import SaveSuccessPopup from './common/SaveSuccessPopup';
 import { maskCPF, maskCNPJ, maskPhone, maskCEP } from '../src/lib/masks';
 import { validateCPF, validateCNPJ } from '../src/lib/validations';
 import RecurringOrderConfigComponent from './RecurringOrderConfig';
@@ -33,7 +39,6 @@ const CompanyDetailView: React.FC<CompanyDetailViewProps> = ({
 
   const showSuccess = (msg: string) => {
     setSuccessMessage(msg);
-    setTimeout(() => setSuccessMessage(null), 3000);
   };
 
   useEffect(() => {
@@ -48,92 +53,89 @@ const CompanyDetailView: React.FC<CompanyDetailViewProps> = ({
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
-        <div className="flex items-center gap-3.5">
-          <button
-            type="button"
-            onClick={onBack}
-            className="p-2 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition-colors cursor-pointer"
-            title="Voltar para clientes"
-          >
-            <ChevronLeftIcon className="h-4 w-4" />
-          </button>
-          <Avatar src={company.logoUrl} name={company.name} size="lg" />
-          <div>
-            <h1 className="text-lg font-display font-semibold text-slate-900">
-              {company.name}
-            </h1>
-            <p className="text-xs text-slate-500">
-              <span>{company.type === 'PF' ? 'Pessoa Física (PF)' : 'Pessoa Jurídica (PJ)'}</span>
-              <span aria-hidden="true" className="mx-1.5">·</span>
-              <span className="font-mono tabular-nums">
+      {/* Header + Underline Tabs */}
+      <div className="space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <button
+              type="button"
+              onClick={onBack}
+              className="p-2 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition-colors cursor-pointer shrink-0"
+              title="Voltar para clientes"
+            >
+              <ChevronLeftIcon className="h-4 w-4" />
+            </button>
+            <Avatar src={company.logoUrl} name={company.name} size="md" />
+            <div className="min-w-0">
+              <h1 className="text-lg font-display font-semibold text-slate-900 truncate leading-tight">
+                {company.name}
+              </h1>
+              <p className="text-xs font-mono tabular-nums text-slate-500 mt-0.5 truncate">
                 {company.type === 'PF' ? company.cpf || 'Sem CPF' : company.cnpj || 'Sem CNPJ'}
-              </span>
-            </p>
+              </p>
+            </div>
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto max-w-full">
           {onOpenMonthlyReport && (
             <Button
               variant="secondary"
-              className="px-3 py-1.5 text-xs"
+              className="px-3.5 py-2 text-xs self-start sm:self-auto whitespace-nowrap shrink-0"
               onClick={() => onOpenMonthlyReport(company.id)}
               title="Abrir fechamento mensal em PDF deste cliente"
             >
-              <DocumentTextIcon className="h-4 w-4" />
+              <ArrowDownTrayIcon className="h-4 w-4" />
               Fechamento Mensal (PDF)
             </Button>
           )}
-
-          {/* Segmented Tabs */}
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg max-w-full overflow-x-auto">
-            <button
-              type="button"
-              onClick={() => setActiveTab('dadosGerais')}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                activeTab === 'dadosGerais'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Dados Gerais
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('preco')}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                activeTab === 'preco'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Tabela de Preços
-            </button>
-            {company.orderScheduling && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('recorrencia')}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                  activeTab === 'recorrencia'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Recorrência
-              </button>
-            )}
-          </div>
         </div>
+
+        {/* Underline Tab Navigation */}
+        <nav
+          aria-label="Seções do cliente"
+          className="flex items-center gap-6 border-b border-slate-200 overflow-x-auto overflow-y-hidden"
+        >
+          <button
+            type="button"
+            onClick={() => setActiveTab('dadosGerais')}
+            className={`pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
+              activeTab === 'dadosGerais'
+                ? 'border-orange-600 text-orange-600 font-semibold'
+                : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
+            }`}
+          >
+            Dados Gerais
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('preco')}
+            className={`pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
+              activeTab === 'preco'
+                ? 'border-orange-600 text-orange-600 font-semibold'
+                : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
+            }`}
+          >
+            Tabela de Preços
+          </button>
+          {company.orderScheduling && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('recorrencia')}
+              className={`pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
+                activeTab === 'recorrencia'
+                  ? 'border-orange-600 text-orange-600 font-semibold'
+                  : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
+              }`}
+            >
+              Recorrência
+            </button>
+          )}
+        </nav>
       </div>
 
-      {successMessage && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-2.5 rounded-lg text-xs font-medium flex items-center gap-2">
-          <CheckCircleIcon className="h-4 w-4 shrink-0" />
-          <span>{successMessage}</span>
-        </div>
-      )}
+      <SaveSuccessPopup
+        message={successMessage}
+        onClose={() => setSuccessMessage(null)}
+      />
 
       {/* Tab Content */}
       <div>
@@ -190,9 +192,8 @@ const ProductSettingsTab = ({
     setHasChanges(false);
   }, [company]);
 
-  const getDefaultPriceUnit = (productId: string): ProductPriceUnit => {
-    const product = allProducts.find((p) => p.id === productId);
-    return product?.unit?.toUpperCase() === 'KG' ? 'KG' : 'UNID';
+  const getDefaultPriceUnit = (_productId: string): ProductPriceUnit => {
+    return 'UNID';
   };
 
   const handleSettingChange = (
@@ -265,7 +266,6 @@ const ProductSettingsTab = ({
           <thead>
             <tr className="border-b border-slate-200/80 bg-slate-50/70">
               <th className="py-3 px-6 text-xs font-medium text-slate-500">Produto</th>
-              <th className="py-3 px-4 text-xs font-medium text-slate-500">Categoria</th>
               <th className="py-3 px-4 text-xs font-medium text-slate-500 text-center w-24">
                 Compra
               </th>
@@ -279,15 +279,13 @@ const ProductSettingsTab = ({
           </thead>
           <tbody className="divide-y divide-slate-100">
             {mergedSettings.map(({ product, setting }) => {
-              const priceUnit: ProductPriceUnit =
-                setting.priceUnit || (product.unit?.toUpperCase() === 'KG' ? 'KG' : 'UNID');
+              const priceUnit: ProductPriceUnit = setting.priceUnit || 'UNID';
 
               return (
                 <tr key={product.id} className="hover:bg-slate-50/60 transition-colors">
                   <td className="py-3 px-6 text-sm font-medium text-slate-900">
                     {product.name}
                   </td>
-                  <td className="py-3 px-4 text-xs text-slate-500">{product.category}</td>
                   <td className="py-3 px-4 text-center">
                     <input
                       type="checkbox"
@@ -399,11 +397,11 @@ const GeneralDataTab = ({
   onUpdate: (c: Company) => void;
   existingCompanies: Company[];
 }) => {
-  const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState(company);
   const [isLoadingCep, setIsLoadingCep] = useState(false);
-  const [isValidating, setIsValidating] = useState(false);
+  const [isConsultingCnpj, setIsConsultingCnpj] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [cnpjFeedback, setCnpjFeedback] = useState<string | null>(null);
   const [isCnpjValid, setIsCnpjValid] = useState<boolean | null>(null);
   const [isCpfValid, setIsCpfValid] = useState<boolean | null>(null);
 
@@ -412,7 +410,8 @@ const GeneralDataTab = ({
     setIsCnpjValid(null);
     setIsCpfValid(null);
     setValidationError(null);
-  }, [company, isEditing]);
+    setCnpjFeedback(null);
+  }, [company]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value, type, checked } = e.target;
@@ -439,9 +438,11 @@ const GeneralDataTab = ({
       maskedValue = maskCNPJ(value);
       setIsCnpjValid(null);
       setValidationError(null);
+      setCnpjFeedback(null);
     }
     if (name === 'phone') maskedValue = maskPhone(value);
     if (name === 'cep') maskedValue = maskCEP(value);
+    if (name === 'uf') maskedValue = value.toUpperCase().slice(0, 2);
 
     setFormData((prev) => {
       const newData = { ...prev, [name]: maskedValue };
@@ -452,9 +453,13 @@ const GeneralDataTab = ({
     });
   };
 
-  const handleCnpjBlur = async () => {
+  const handleConsultCnpj = async () => {
     const cnpj = (formData.cnpj || '').replace(/\D/g, '');
-    if (cnpj.length !== 14) return;
+    if (cnpj.length !== 14) {
+      setIsCnpjValid(false);
+      setValidationError('Informe um CNPJ completo com 14 dígitos para consultar.');
+      return;
+    }
 
     if (!validateCNPJ(cnpj)) {
       setIsCnpjValid(false);
@@ -462,20 +467,34 @@ const GeneralDataTab = ({
       return;
     }
 
-    setIsValidating(true);
+    setIsConsultingCnpj(true);
     setValidationError(null);
+    setCnpjFeedback(null);
     try {
       const response = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`);
       if (response.ok) {
+        const data = await response.json();
         setIsCnpjValid(true);
+        setFormData((prev) => ({
+          ...prev,
+          name: data.razao_social || data.nome_fantasia || prev.name,
+          address: data.logradouro || prev.address,
+          number: data.numero || prev.number,
+          bairro: data.bairro || prev.bairro,
+          cep: data.cep ? maskCEP(String(data.cep)) : prev.cep,
+          municipio: data.municipio || prev.municipio,
+          uf: data.uf || prev.uf,
+          phone: data.ddd_telefone_1 ? maskPhone(String(data.ddd_telefone_1)) : prev.phone,
+        }));
+        setCnpjFeedback('Dados preenchidos a partir da Receita Federal.');
       } else {
         setIsCnpjValid(false);
         setValidationError('CNPJ não encontrado na base da Receita Federal.');
       }
     } catch {
-      setIsCnpjValid(true);
+      setValidationError('Não foi possível consultar a Receita Federal no momento.');
     } finally {
-      setIsValidating(false);
+      setIsConsultingCnpj(false);
     }
   };
 
@@ -500,31 +519,31 @@ const GeneralDataTab = ({
       const response = await fetch(`https://viacep.com.br/ws/${cep}/json/`);
       if (!response.ok) throw new Error('Erro CEP');
       const data = await response.json();
-      if (data.erro) {
+      if (!data.erro) {
         setFormData((prev) => ({
           ...prev,
-          address: '',
-          bairro: '',
-          municipio: '',
-          uf: '',
-        }));
-      } else {
-        setFormData((prev) => ({
-          ...prev,
-          address: data.logradouro || '',
-          bairro: data.bairro || '',
-          municipio: data.localidade || '',
-          uf: data.uf || '',
+          address: data.logradouro || prev.address,
+          bairro: data.bairro || prev.bairro,
+          municipio: data.localidade || prev.municipio,
+          uf: data.uf || prev.uf,
         }));
       }
     } catch {
-      // ignore
+      // Silencioso para não bloquear preenchimento manual
     } finally {
       setIsLoadingCep(false);
     }
   };
 
-  const handleSave = () => {
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setValidationError(null);
+
+    if (!formData.name.trim()) {
+      setValidationError('Informe o Nome / Razão Social do cliente.');
+      return;
+    }
+
     const cnpj = formData.cnpj?.replace(/\D/g, '');
     const cpf = formData.cpf?.replace(/\D/g, '');
 
@@ -553,371 +572,372 @@ const GeneralDataTab = ({
     }
 
     onUpdate(formData);
-    setIsEditing(false);
   };
 
   return (
-    <Card className="p-6">
-      <div className="flex justify-between items-center pb-4 mb-6 border-b border-slate-100">
-        <div>
-          <h3 className="text-sm font-display font-semibold text-slate-900">
-            Dados Cadastrais
-          </h3>
-          <p className="text-xs text-slate-500">
-            Identificação fiscal, endereço de entrega e parâmetros do cliente
-          </p>
-        </div>
-        {!isEditing && (
-          <Button variant="secondary" onClick={() => setIsEditing(true)}>
-            <PencilIcon className="h-4 w-4" />
-            Editar Dados
-          </Button>
-        )}
-      </div>
+    <Card className="overflow-hidden">
+      {/* Underline Tabs: PJ / PF (igual ao cadastro de Novo Cliente) */}
+      <nav
+        aria-label="Tipo de cadastro"
+        className="px-6 sm:px-7 pt-4 flex items-center gap-6 border-b border-slate-200 overflow-x-auto overflow-y-hidden"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setValidationError(null);
+            setCnpjFeedback(null);
+            setIsCpfValid(null);
+            setFormData((prev) => ({
+              ...prev,
+              type: 'PJ',
+              cpf: '',
+            }));
+          }}
+          className={`pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
+            formData.type === 'PJ'
+              ? 'border-orange-600 text-orange-600 font-semibold'
+              : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
+          }`}
+        >
+          Pessoa Jurídica (PJ)
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setValidationError(null);
+            setCnpjFeedback(null);
+            setIsCnpjValid(null);
+            setFormData((prev) => ({
+              ...prev,
+              type: 'PF',
+              cnpj: '',
+              inscricaoEstadual: '',
+              emiteNF: false,
+            }));
+          }}
+          className={`pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
+            formData.type === 'PF'
+              ? 'border-orange-600 text-orange-600 font-semibold'
+              : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
+          }`}
+        >
+          Pessoa Física (PF)
+        </button>
+      </nav>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {isEditing && (
-          <div className="md:col-span-2 mb-2">
-            <span className="block text-xs font-medium text-slate-600 mb-1.5">
-              Tipo de Cadastro
-            </span>
-            <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg max-w-sm">
-              <button
-                type="button"
-                onClick={() => setFormData((prev) => ({ ...prev, type: 'PJ' }))}
-                className={`py-2 px-3 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                  formData.type === 'PJ'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Pessoa Jurídica (PJ)
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    type: 'PF',
-                    inscricaoEstadual: '',
-                    emiteNF: false,
-                  }))
-                }
-                className={`py-2 px-3 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                  formData.type === 'PF'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Pessoa Física (PF)
-              </button>
-            </div>
-          </div>
-        )}
-
-        <InfoField
-          label="Nome / Razão Social"
-          value={formData.name}
-          name="name"
-          isEditing={isEditing}
-          onChange={handleChange}
-        />
-
+      <form onSubmit={handleSubmit} className="p-6 sm:p-7 space-y-4">
         {formData.type === 'PJ' ? (
-          <div className="relative">
-            <InfoField
-              label="CNPJ"
-              value={formData.cnpj || ''}
-              name="cnpj"
-              isEditing={isEditing}
-              onChange={handleChange}
-              onBlur={handleCnpjBlur}
-              className={`font-mono ${
-                isCnpjValid === false
-                  ? 'border-red-500'
-                  : isCnpjValid === true
-                  ? 'border-emerald-500'
-                  : ''
-              }`}
-            />
-            {isEditing && isValidating && (
-              <div className="absolute right-3 top-[34px]">
-                <div className="animate-spin h-4 w-4 border-2 border-orange-600 border-t-transparent rounded-full" />
+          <>
+            {/* PJ Linha 1: CNPJ + Consultar CNPJ */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end">
+              <div className="sm:col-span-8 relative">
+                <Input
+                  label="CNPJ"
+                  name="cnpj"
+                  placeholder="00.000.000/0001-00"
+                  value={formData.cnpj || ''}
+                  onChange={handleChange}
+                  className={`font-mono tabular-nums pr-9 ${
+                    isCnpjValid === false
+                      ? 'border-red-500'
+                      : isCnpjValid === true
+                      ? 'border-emerald-500'
+                      : ''
+                  }`}
+                />
+                {isConsultingCnpj && (
+                  <div className="absolute right-3 top-[34px]">
+                    <div className="animate-spin h-4 w-4 border-2 border-orange-600 border-t-transparent rounded-full" />
+                  </div>
+                )}
+                {isCnpjValid === true && !isConsultingCnpj && (
+                  <CheckCircleIcon className="absolute right-3 top-[34px] h-4 w-4 text-emerald-600" />
+                )}
+                {isCnpjValid === false && !isConsultingCnpj && (
+                  <ExclamationCircleIcon className="absolute right-3 top-[34px] h-4 w-4 text-red-600" />
+                )}
               </div>
-            )}
-            {isEditing && isCnpjValid === true && !isValidating && (
-              <CheckCircleIcon className="absolute right-3 top-[34px] h-4 w-4 text-emerald-600" />
-            )}
-            {isEditing && isCnpjValid === false && !isValidating && (
-              <ExclamationCircleIcon className="absolute right-3 top-[34px] h-4 w-4 text-red-600" />
-            )}
-          </div>
+              <div className="sm:col-span-4">
+                <button
+                  type="button"
+                  onClick={handleConsultCnpj}
+                  disabled={isConsultingCnpj}
+                  className="w-full h-[42px] px-4 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition-colors cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2 whitespace-nowrap"
+                >
+                  {isConsultingCnpj ? 'Consultando...' : 'Consultar CNPJ'}
+                </button>
+              </div>
+            </div>
+
+            {/* PJ Linha 2: Nome / Razão Social + Inscrição Estadual (IE) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Input
+                label="Nome / Razão Social"
+                name="name"
+                value={formData.name}
+                onChange={handleChange}
+                placeholder="Ex: Padaria Doce Pão"
+              />
+              <Input
+                label="Inscrição Estadual (IE)"
+                name="inscricaoEstadual"
+                value={formData.inscricaoEstadual || ''}
+                onChange={handleChange}
+                placeholder="Isento ou número da IE"
+                className="font-mono tabular-nums"
+              />
+            </div>
+
+            {/* PJ Linha 3: Telefone + CEP */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Input
+                label="Telefone"
+                name="phone"
+                value={formData.phone}
+                onChange={handleChange}
+                placeholder="(11) 99999-9999"
+                className="font-mono tabular-nums"
+              />
+              <Input
+                label={isLoadingCep ? 'CEP (buscando...)' : 'CEP'}
+                name="cep"
+                value={formData.cep}
+                onChange={handleChange}
+                onBlur={handleCepBlur}
+                placeholder="00000-000"
+                className="font-mono tabular-nums"
+              />
+            </div>
+          </>
         ) : (
-          <div className="relative">
-            <InfoField
-              label="CPF"
-              value={formData.cpf || ''}
-              name="cpf"
-              isEditing={isEditing}
-              onChange={handleChange}
-              onBlur={handleCpfBlur}
-              className={`font-mono ${
-                isCpfValid === false
-                  ? 'border-red-500'
-                  : isCpfValid === true
-                  ? 'border-emerald-500'
-                  : ''
-              }`}
-            />
-            {isEditing && isCpfValid === true && (
-              <CheckCircleIcon className="absolute right-3 top-[34px] h-4 w-4 text-emerald-600" />
-            )}
-            {isEditing && isCpfValid === false && (
-              <ExclamationCircleIcon className="absolute right-3 top-[34px] h-4 w-4 text-red-600" />
-            )}
+          <>
+            {/* PF Linha 1: Nome Completo + CPF */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+              <div className="sm:col-span-7">
+                <Input
+                  label="Nome Completo"
+                  name="name"
+                  value={formData.name}
+                  onChange={handleChange}
+                  placeholder="Ex: João da Silva"
+                />
+              </div>
+              <div className="sm:col-span-5 relative">
+                <Input
+                  label="CPF"
+                  name="cpf"
+                  value={formData.cpf || ''}
+                  onChange={handleChange}
+                  onBlur={handleCpfBlur}
+                  placeholder="000.000.000-00"
+                  className={`font-mono tabular-nums pr-9 ${
+                    isCpfValid === false
+                      ? 'border-red-500'
+                      : isCpfValid === true
+                      ? 'border-emerald-500'
+                      : ''
+                  }`}
+                />
+                {isCpfValid === true && (
+                  <CheckCircleIcon className="absolute right-3 top-[34px] h-4 w-4 text-emerald-600" />
+                )}
+                {isCpfValid === false && (
+                  <ExclamationCircleIcon className="absolute right-3 top-[34px] h-4 w-4 text-red-600" />
+                )}
+              </div>
+            </div>
+
+            {/* PF Linha 2: Telefone + CEP */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Input
+                label="Telefone"
+                name="phone"
+                value={formData.phone}
+                onChange={handleChange}
+                placeholder="(11) 99999-9999"
+                className="font-mono tabular-nums"
+              />
+              <Input
+                label={isLoadingCep ? 'CEP (buscando...)' : 'CEP'}
+                name="cep"
+                value={formData.cep}
+                onChange={handleChange}
+                onBlur={handleCepBlur}
+                placeholder="00000-000"
+                className="font-mono tabular-nums"
+              />
+            </div>
+          </>
+        )}
+
+        {validationError && (
+          <div className="bg-red-50 border border-red-200 px-3.5 py-2.5 rounded-lg text-xs font-medium text-red-700 flex items-center gap-2">
+            <ExclamationCircleIcon className="h-4 w-4 shrink-0" />
+            <span>{validationError}</span>
           </div>
         )}
 
-        {isEditing && validationError && (
-          <div className="md:col-span-2 bg-red-50 border border-red-200 px-3.5 py-2 rounded-lg text-xs font-medium text-red-700">
-            {validationError}
+        {cnpjFeedback && !validationError && (
+          <div className="bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 rounded-lg text-xs font-medium text-emerald-700 flex items-center gap-2">
+            <CheckCircleIcon className="h-4 w-4 shrink-0" />
+            <span>{cnpjFeedback}</span>
           </div>
         )}
 
-        <div className="md:col-span-2 grid grid-cols-12 gap-3">
-          <div className="col-span-12 sm:col-span-3">
-            <InfoField
-              label="CEP"
-              value={formData.cep}
-              name="cep"
-              isEditing={isEditing}
-              onChange={handleChange}
-              onBlur={handleCepBlur}
-              className="font-mono"
-            />
-          </div>
-          <div className="col-span-8 sm:col-span-7">
-            <InfoField
-              label={isLoadingCep ? 'Buscando...' : 'Endereço'}
-              value={formData.address}
+        {/* Logradouro + Número */}
+        <div className="grid grid-cols-12 gap-4">
+          <div className="col-span-8 sm:col-span-9">
+            <Input
+              label={isLoadingCep ? 'Buscando endereço...' : 'Logradouro'}
               name="address"
-              isEditing={isEditing}
+              value={formData.address}
+              onChange={handleChange}
+              disabled={isLoadingCep}
+              placeholder="Rua, Avenida..."
+            />
+          </div>
+          <div className="col-span-4 sm:col-span-3">
+            <Input
+              label="Número"
+              name="number"
+              value={formData.number || ''}
+              onChange={handleChange}
+              placeholder="S/N"
+            />
+          </div>
+        </div>
+
+        {/* Bairro + Município + UF */}
+        <div className="grid grid-cols-12 gap-4">
+          <div className="col-span-12 sm:col-span-5">
+            <Input
+              label="Bairro"
+              name="bairro"
+              value={formData.bairro || ''}
+              onChange={handleChange}
+              disabled={isLoadingCep}
+            />
+          </div>
+          <div className="col-span-8 sm:col-span-5">
+            <Input
+              label="Município"
+              name="municipio"
+              value={formData.municipio || ''}
               onChange={handleChange}
               disabled={isLoadingCep}
             />
           </div>
           <div className="col-span-4 sm:col-span-2">
-            <InfoField
-              label="Número"
-              value={formData.number || ''}
-              name="number"
-              isEditing={isEditing}
+            <Input
+              label="UF"
+              name="uf"
+              value={formData.uf || ''}
               onChange={handleChange}
+              disabled={isLoadingCep}
+              maxLength={2}
             />
           </div>
         </div>
 
-        <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <InfoField
-            label="Bairro"
-            value={formData.bairro || ''}
-            name="bairro"
-            isEditing={isEditing}
-            onChange={handleChange}
-            disabled={isLoadingCep}
-          />
-          <InfoField
-            label="Município"
-            value={formData.municipio || ''}
-            name="municipio"
-            isEditing={isEditing}
-            onChange={handleChange}
-            disabled={isLoadingCep}
-          />
-          <InfoField
-            label="UF"
-            value={formData.uf || ''}
-            name="uf"
-            isEditing={isEditing}
-            onChange={handleChange}
-            disabled={isLoadingCep}
-          />
-        </div>
-
-        <InfoField
-          label="Telefone"
-          value={formData.phone}
-          name="phone"
-          isEditing={isEditing}
-          onChange={handleChange}
-          className="font-mono"
-        />
-
-        {formData.type === 'PJ' && (
-          <InfoField
-            label="Inscrição Estadual"
-            value={formData.inscricaoEstadual || ''}
-            name="inscricaoEstadual"
-            isEditing={isEditing}
-            onChange={handleChange}
-            placeholder="Isento ou número da IE"
-          />
-        )}
-
-        {/* Flags de Operação */}
-        <div className="md:col-span-2 pt-4 mt-2 border-t border-slate-100">
-          <span className="block text-xs font-medium text-slate-600 mb-2">
-            Modalidades Ativas
+        {/* Modalidades de Operação */}
+        <div className="pt-3 border-t border-slate-100">
+          <span className="block text-xs font-medium text-slate-600 mb-2.5">
+            Modalidades de Operação
           </span>
-          {formData.type === 'PJ' && (
-            <p className="text-xs text-amber-700 bg-amber-50/80 border border-amber-200/80 rounded-lg px-3 py-2 mb-3">
-              Lembrete: a opção <strong>Emite NF-e</strong> só funciona quando o campo <strong>Inscrição Estadual</strong> estiver preenchido.
+          <div
+            className={`grid gap-4 ${
+              formData.type === 'PJ' ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-1 sm:grid-cols-3'
+            }`}
+          >
+            <label
+              className={`flex items-center gap-2.5 text-sm font-medium select-none ${
+                formData.doorSale
+                  ? 'text-slate-400 cursor-not-allowed'
+                  : 'text-slate-700 cursor-pointer'
+              }`}
+              title={
+                formData.doorSale
+                  ? 'Desmarque Venda na Porta para usar programação recorrente'
+                  : undefined
+              }
+            >
+              <input
+                type="checkbox"
+                id="orderScheduling"
+                name="orderScheduling"
+                checked={!!formData.orderScheduling}
+                disabled={!!formData.doorSale}
+                onChange={handleChange}
+                className="h-4 w-4 rounded border-slate-300 accent-orange-600 text-orange-600 focus:ring-orange-500 cursor-pointer disabled:opacity-40"
+              />
+              <span>Usa Programação</span>
+            </label>
+
+            <label className="flex items-center gap-2.5 text-sm font-medium text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                id="isRouteCustomer"
+                name="isRouteCustomer"
+                checked={!!formData.isRouteCustomer}
+                onChange={handleChange}
+                className="h-4 w-4 rounded border-slate-300 accent-orange-600 text-orange-600 focus:ring-orange-500 cursor-pointer"
+              />
+              <span>Cliente de Rota</span>
+            </label>
+
+            {formData.type === 'PJ' && (
+              <label
+                className={`flex items-center gap-2.5 text-sm font-medium select-none ${
+                  !formData.inscricaoEstadual
+                    ? 'text-slate-400 cursor-not-allowed'
+                    : 'text-slate-700 cursor-pointer'
+                }`}
+                title={
+                  !formData.inscricaoEstadual
+                    ? 'Preencha a Inscrição Estadual (IE) para habilitar a emissão de NF-e'
+                    : undefined
+                }
+              >
+                <input
+                  type="checkbox"
+                  id="emiteNF"
+                  name="emiteNF"
+                  checked={!!formData.emiteNF}
+                  disabled={!formData.inscricaoEstadual}
+                  onChange={handleChange}
+                  className="h-4 w-4 rounded border-slate-300 accent-orange-600 text-orange-600 focus:ring-orange-500 cursor-pointer disabled:opacity-40"
+                />
+                <span>Emite NF-e</span>
+              </label>
+            )}
+
+            <label className="flex items-center gap-2.5 text-sm font-medium text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                id="doorSale"
+                name="doorSale"
+                checked={!!formData.doorSale}
+                onChange={handleChange}
+                className="h-4 w-4 rounded border-slate-300 accent-orange-600 text-orange-600 focus:ring-orange-500 cursor-pointer"
+              />
+              <span>Venda na Porta</span>
+            </label>
+          </div>
+          {formData.type === 'PJ' && !formData.inscricaoEstadual && (
+            <p className="text-[11px] text-slate-400 mt-2">
+              Preencha a Inscrição Estadual (IE) para habilitar a opção Emite NF-e.
             </p>
           )}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <FlagField
-              id="doorSale"
-              name="doorSale"
-              label="Venda na porta"
-              checked={!!formData.doorSale}
-              isEditing={isEditing}
-              onChange={handleChange}
-            />
-            <FlagField
-              id="orderScheduling"
-              name="orderScheduling"
-              label="Recorrência"
-              checked={!!formData.orderScheduling}
-              disabled={!!formData.doorSale}
-              isEditing={isEditing}
-              onChange={handleChange}
-            />
-            <FlagField
-              id="emiteNF"
-              name="emiteNF"
-              label="Emite NF-e"
-              checked={!!formData.emiteNF}
-              disabled={formData.type === 'PF' || !formData.inscricaoEstadual}
-              isEditing={isEditing}
-              onChange={handleChange}
-            />
-            <FlagField
-              id="isRouteCustomer"
-              name="isRouteCustomer"
-              label="Cliente de Rota"
-              checked={!!formData.isRouteCustomer}
-              isEditing={isEditing}
-              onChange={handleChange}
-            />
-          </div>
         </div>
-      </div>
 
-      {isEditing && (
-        <div className="mt-6 pt-4 border-t border-slate-100 flex justify-end gap-3">
-          <Button type="button" variant="secondary" onClick={() => setIsEditing(false)}>
-            Cancelar
-          </Button>
-          <Button type="button" onClick={handleSave}>
-            Salvar Alterações
+        {/* Rodapé */}
+        <div className="pt-3 border-t border-slate-100 flex justify-end">
+          <Button type="submit" className="px-5 py-2.5">
+            Salvar Dados Gerais
           </Button>
         </div>
-      )}
+      </form>
     </Card>
-  );
-};
-
-const FlagField = ({
-  id,
-  name,
-  label,
-  checked,
-  disabled,
-  isEditing,
-  onChange,
-}: {
-  id: string;
-  name: string;
-  label: string;
-  checked: boolean;
-  disabled?: boolean;
-  isEditing: boolean;
-  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
-}) => {
-  if (isEditing) {
-    return (
-      <label
-        htmlFor={id}
-        className={`flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 text-xs font-medium select-none ${
-          disabled ? 'opacity-45 cursor-not-allowed bg-slate-50 text-slate-400' : 'text-slate-700 cursor-pointer hover:bg-slate-50'
-        }`}
-      >
-        <input
-          type="checkbox"
-          id={id}
-          name={name}
-          checked={checked}
-          disabled={disabled}
-          onChange={onChange}
-          className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500 cursor-pointer"
-        />
-        <span>{label}</span>
-      </label>
-    );
-  }
-
-  return (
-    <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
-      <p className="text-[11px] text-slate-500">{label}</p>
-      <p
-        className={`text-xs font-semibold mt-0.5 ${
-          checked ? 'text-emerald-700' : 'text-slate-400'
-        }`}
-      >
-        {checked ? 'Ativo' : 'Inativo'}
-      </p>
-    </div>
-  );
-};
-
-const InfoField = ({
-  label,
-  value,
-  name,
-  isEditing,
-  onChange,
-  className = '',
-  ...props
-}: {
-  label: string;
-  value: string;
-  name: string;
-  isEditing: boolean;
-  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  className?: string;
-  [x: string]: any;
-}) => {
-  if (isEditing) {
-    return (
-      <Input
-        label={label}
-        name={name}
-        value={value}
-        onChange={onChange}
-        className={className}
-        {...props}
-      />
-    );
-  }
-  return (
-    <div>
-      <p className="text-xs font-medium text-slate-500 mb-1">{label}</p>
-      <div
-        className={`bg-slate-50 border border-slate-200/70 px-3.5 py-2 rounded-lg text-sm text-slate-900 min-h-[38px] flex items-center ${className}`}
-      >
-        {value || '—'}
-      </div>
-    </div>
   );
 };
 

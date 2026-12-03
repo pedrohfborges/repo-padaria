@@ -239,16 +239,19 @@ const Reports: React.FC<ReportsProps> = ({
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Report Mode Tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg self-start">
+      {/* Report Mode Underline Tabs */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200">
+        <nav
+          aria-label="Seções de relatórios"
+          className="flex items-center gap-6 overflow-x-auto"
+        >
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-2 pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
               activeTab === 'overview'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'border-orange-600 text-orange-600 font-semibold'
+                : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
             }`}
           >
             <ChartBarIcon className="h-4 w-4" />
@@ -257,19 +260,19 @@ const Reports: React.FC<ReportsProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('monthly-closing')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-2 pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
               activeTab === 'monthly-closing'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'border-orange-600 text-orange-600 font-semibold'
+                : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
             }`}
           >
             <DocumentTextIcon className="h-4 w-4" />
             <span>Fechamento Mensal (PDF)</span>
           </button>
-        </div>
+        </nav>
 
         {activeTab === 'overview' && (
-          <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-lg self-start sm:self-auto">
+          <div className="flex flex-wrap items-center gap-1 pb-2 self-start sm:self-auto">
             {(
               [
                 { id: '7d', label: 'Últimos 7 dias' },
@@ -282,10 +285,10 @@ const Reports: React.FC<ReportsProps> = ({
                 key={opt.id}
                 type="button"
                 onClick={() => setPeriodFilter(opt.id)}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                   periodFilter === opt.id
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-orange-50 text-orange-700 font-semibold'
+                    : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100/70'
                 }`}
               >
                 {opt.label}
@@ -370,14 +373,14 @@ const Reports: React.FC<ReportsProps> = ({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg self-start sm:self-auto">
+                <div className="flex items-center gap-5 border-b border-slate-200 self-start sm:self-auto">
                   <button
                     type="button"
                     onClick={() => setChartMetric('revenue')}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                    className={`pb-2 text-xs whitespace-nowrap border-b-2 -mb-px transition-colors cursor-pointer ${
                       effectiveMetric === 'revenue'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'border-orange-600 text-orange-600 font-semibold'
+                        : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
                     }`}
                   >
                     Receita (R$)
@@ -385,10 +388,10 @@ const Reports: React.FC<ReportsProps> = ({
                   <button
                     type="button"
                     onClick={() => setChartMetric('units')}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                    className={`pb-2 text-xs whitespace-nowrap border-b-2 -mb-px transition-colors cursor-pointer ${
                       effectiveMetric === 'units'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'border-orange-600 text-orange-600 font-semibold'
+                        : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
                     }`}
                   >
                     Unidades

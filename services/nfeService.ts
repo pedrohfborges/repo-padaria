@@ -11,6 +11,8 @@ const escapeXml = (str: string): string =>
 
 export interface NFeConsolidatedItem {
   productName: string;
+  ncm: string;
+  cfop: string;
   totalUnits: number;
   gramsPerUnit: number;
   totalKg: number;
@@ -122,6 +124,8 @@ export const buildNFeItems = (
 
     return {
       productName: entry.productName,
+      ncm: product?.ncm || '19059090',
+      cfop: product?.cfop || '5102',
       totalUnits: entry.totalUnits,
       gramsPerUnit,
       totalKg,

@@ -4,17 +4,17 @@ export const getProductGramsPerUnit = (product?: Product): number => {
   if (product?.gramsPerUnit && product.gramsPerUnit > 0) {
     return product.gramsPerUnit;
   }
-  return product?.unit?.toUpperCase() === 'KG' ? 1000 : 50;
+  return 50;
 };
 
 export const getSettingPriceUnit = (
   setting?: CompanyProductSetting,
-  product?: Product
+  _product?: Product
 ): ProductPriceUnit => {
   if (setting?.priceUnit === 'KG' || setting?.priceUnit === 'UNID') {
     return setting.priceUnit;
   }
-  return product?.unit?.toUpperCase() === 'KG' ? 'KG' : 'UNID';
+  return 'UNID';
 };
 
 export const getEffectiveOrderUnitPrice = (

@@ -4,6 +4,7 @@ import { Company } from '../types';
 import Input from './common/Input';
 import Button from './common/Button';
 import Avatar from './common/Avatar';
+import SaveSuccessPopup from './common/SaveSuccessPopup';
 import {
   TrashIcon,
   BuildingStorefrontIcon,
@@ -209,13 +210,15 @@ const CompanyModal = ({
     >
       <div className="w-full max-w-2xl bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-xl overflow-hidden flex flex-col max-h-[94dvh] sm:max-h-[90dvh]">
         {/* Header */}
-        <div className="shrink-0 px-4 sm:px-6 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3">
+        <div className="shrink-0 px-4 sm:px-6 pt-4 pb-3 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h3 className="text-base font-display font-semibold text-slate-900 truncate">
               Novo Cliente
             </h3>
             <p className="text-xs text-slate-500 truncate">
-              Preencha os dados fiscais, endereço e modalidades de atendimento
+              {formData.type === 'PJ'
+                ? 'Preencha os dados fiscais, endereço e modalidades de atendimento'
+                : 'Preencha os dados pessoais, endereço e modalidades de atendimento'}
             </p>
           </div>
           <button
@@ -228,63 +231,56 @@ const CompanyModal = ({
           </button>
         </div>
 
+        {/* Underline Tabs: PJ / PF */}
+        <nav
+          aria-label="Tipo de cadastro"
+          className="shrink-0 px-4 sm:px-6 flex items-center gap-6 border-b border-slate-200"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setValidationError(null);
+              setIsCpfValid(null);
+              setFormData((prev) => ({ ...prev, type: 'PJ', cpf: '' }));
+            }}
+            className={`pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
+              formData.type === 'PJ'
+                ? 'border-orange-600 text-orange-600 font-semibold'
+                : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
+            }`}
+          >
+            Pessoa Jurídica (PJ)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setValidationError(null);
+              setIsCnpjValid(null);
+              setFormData((prev) => ({
+                ...prev,
+                type: 'PF',
+                cnpj: '',
+                inscricaoEstadual: '',
+                emiteNF: false,
+              }));
+            }}
+            className={`pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
+              formData.type === 'PF'
+                ? 'border-orange-600 text-orange-600 font-semibold'
+                : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
+            }`}
+          >
+            Pessoa Física (PF)
+          </button>
+        </nav>
+
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
           <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 space-y-3.5">
-            {/* Tipo de Cadastro + Nome */}
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-              <div className="md:col-span-5">
-                <span className="block text-xs font-medium text-slate-600 mb-1.5">
-                  Tipo de Cadastro
-                </span>
-                <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg">
-                  <button
-                    type="button"
-                    onClick={() => setFormData((prev) => ({ ...prev, type: 'PJ' }))}
-                    className={`py-2 px-2 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                      formData.type === 'PJ'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Pessoa Jurídica
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setFormData((prev) => ({
-                        ...prev,
-                        type: 'PF',
-                        inscricaoEstadual: '',
-                        emiteNF: false,
-                      }))
-                    }
-                    className={`py-2 px-2 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                      formData.type === 'PF'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Pessoa Física
-                  </button>
-                </div>
-              </div>
-
-              <div className="md:col-span-7">
-                <Input
-                  label="Nome ou Razão Social"
-                  name="name"
-                  placeholder="Ex: Padaria Doce Pão"
-                  value={formData.name}
-                  onChange={handleChange}
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-3">
-              <div className={formData.type === 'PJ' ? 'md:col-span-4' : 'md:col-span-6'}>
-                {formData.type === 'PJ' ? (
-                  <div className="relative">
+            {formData.type === 'PJ' ? (
+              <>
+                {/* PJ Linha 1: CNPJ + Consultar CNPJ */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  <div className="sm:col-span-8 relative">
                     <Input
                       label="CNPJ"
                       name="cnpj"
@@ -293,7 +289,7 @@ const CompanyModal = ({
                       onChange={handleChange}
                       onBlur={handleCnpjBlur}
                       required
-                      className={`font-mono pr-9 ${
+                      className={`font-mono tabular-nums pr-9 ${
                         isCnpjValid === false
                           ? 'border-red-500'
                           : isCnpjValid === true
@@ -313,8 +309,76 @@ const CompanyModal = ({
                       <ExclamationCircleIcon className="absolute right-3 top-[34px] h-4 w-4 text-red-600" />
                     )}
                   </div>
-                ) : (
-                  <div className="relative">
+                  <div className="sm:col-span-4">
+                    <button
+                      type="button"
+                      onClick={handleCnpjBlur}
+                      disabled={isValidating}
+                      className="w-full h-[42px] px-3 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition-colors cursor-pointer disabled:opacity-60 flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    >
+                      {isValidating ? 'Consultando...' : 'Consultar CNPJ'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* PJ Linha 2: Nome / Razão Social + IE */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Input
+                    label="Nome / Razão Social"
+                    name="name"
+                    placeholder="Ex: Padaria Doce Pão"
+                    value={formData.name}
+                    onChange={handleChange}
+                    required
+                  />
+                  <Input
+                    label="Inscrição Estadual (IE)"
+                    name="inscricaoEstadual"
+                    value={formData.inscricaoEstadual}
+                    onChange={handleChange}
+                    placeholder="Isento ou número da IE"
+                    className="font-mono tabular-nums"
+                  />
+                </div>
+
+                {/* PJ Linha 3: Telefone + CEP */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Input
+                    label="Telefone"
+                    name="phone"
+                    placeholder="(11) 99999-9999"
+                    value={formData.phone}
+                    onChange={handleChange}
+                    className="font-mono tabular-nums"
+                    required
+                  />
+                  <Input
+                    label={isLoadingCep ? 'CEP (buscando...)' : 'CEP'}
+                    name="cep"
+                    placeholder="00000-000"
+                    value={formData.cep}
+                    onChange={handleChange}
+                    onBlur={handleCepBlur}
+                    className="font-mono tabular-nums"
+                    required
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                {/* PF Linha 1: Nome Completo + CPF */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                  <div className="sm:col-span-7">
+                    <Input
+                      label="Nome Completo"
+                      name="name"
+                      placeholder="Ex: João da Silva"
+                      value={formData.name}
+                      onChange={handleChange}
+                      required
+                    />
+                  </div>
+                  <div className="sm:col-span-5 relative">
                     <Input
                       label="CPF"
                       name="cpf"
@@ -323,7 +387,7 @@ const CompanyModal = ({
                       onChange={handleChange}
                       onBlur={handleCpfBlur}
                       required
-                      className={`font-mono pr-9 ${
+                      className={`font-mono tabular-nums pr-9 ${
                         isCpfValid === false
                           ? 'border-red-500'
                           : isCpfValid === true
@@ -338,33 +402,32 @@ const CompanyModal = ({
                       <ExclamationCircleIcon className="absolute right-3 top-[34px] h-4 w-4 text-red-600" />
                     )}
                   </div>
-                )}
-              </div>
+                </div>
 
-              <div className={formData.type === 'PJ' ? 'md:col-span-4' : 'md:col-span-6'}>
-                <Input
-                  label="Telefone"
-                  name="phone"
-                  placeholder="(11) 99999-9999"
-                  value={formData.phone}
-                  onChange={handleChange}
-                  className="font-mono"
-                  required
-                />
-              </div>
-
-              {formData.type === 'PJ' && (
-                <div className="sm:col-span-2 md:col-span-4">
+                {/* PF Linha 2: Telefone + CEP */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Input
-                    label="Inscrição Estadual"
-                    name="inscricaoEstadual"
-                    value={formData.inscricaoEstadual}
+                    label="Telefone"
+                    name="phone"
+                    placeholder="(11) 99999-9999"
+                    value={formData.phone}
                     onChange={handleChange}
-                    placeholder="Isento ou número da IE"
+                    className="font-mono tabular-nums"
+                    required
+                  />
+                  <Input
+                    label={isLoadingCep ? 'CEP (buscando...)' : 'CEP'}
+                    name="cep"
+                    placeholder="00000-000"
+                    value={formData.cep}
+                    onChange={handleChange}
+                    onBlur={handleCepBlur}
+                    className="font-mono tabular-nums"
+                    required
                   />
                 </div>
-              )}
-            </div>
+              </>
+            )}
 
             {validationError && (
               <div className="bg-red-50 border border-red-200 px-3.5 py-2 rounded-lg text-xs font-medium text-red-700">
@@ -373,21 +436,9 @@ const CompanyModal = ({
             )}
 
             <div className="grid grid-cols-12 gap-3">
-              <div className="col-span-12 sm:col-span-3">
+              <div className="col-span-8 sm:col-span-9">
                 <Input
-                  label="CEP"
-                  name="cep"
-                  placeholder="00000-000"
-                  value={formData.cep}
-                  onChange={handleChange}
-                  onBlur={handleCepBlur}
-                  className="font-mono"
-                  required
-                />
-              </div>
-              <div className="col-span-8 sm:col-span-7">
-                <Input
-                  label={isLoadingCep ? 'Buscando endereço...' : 'Endereço'}
+                  label={isLoadingCep ? 'Buscando endereço...' : 'Logradouro'}
                   name="address"
                   value={formData.address}
                   onChange={handleChange}
@@ -395,7 +446,7 @@ const CompanyModal = ({
                   disabled={isLoadingCep}
                 />
               </div>
-              <div className="col-span-4 sm:col-span-2">
+              <div className="col-span-4 sm:col-span-3">
                 <Input
                   label="Número"
                   name="number"
@@ -441,29 +492,19 @@ const CompanyModal = ({
 
             {/* Modalidades */}
             <div className="pt-2 border-t border-slate-100">
-              <span className="block text-xs font-medium text-slate-600 mb-1.5">
+              <span className="block text-xs font-medium text-slate-600 mb-2">
                 Modalidades de Operação
               </span>
-              {formData.type === 'PJ' && (
-                <p className="text-xs text-amber-700 bg-amber-50/80 border border-amber-200/80 rounded-lg px-3 py-1.5 mb-2.5">
-                  Lembrete: a opção <strong>Emite NF</strong> só é habilitada quando o campo <strong>Inscrição Estadual</strong> estiver preenchido.
-                </p>
-              )}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    name="doorSale"
-                    checked={formData.doorSale}
-                    onChange={handleChange}
-                    className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500 cursor-pointer shrink-0"
-                  />
-                  <span>Venda na porta</span>
-                </label>
-
+              <div
+                className={`grid gap-2.5 ${
+                  formData.type === 'PJ' ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-1 sm:grid-cols-3'
+                }`}
+              >
                 <label
                   className={`flex items-center gap-2 text-xs font-medium select-none ${
-                    formData.doorSale ? 'text-slate-400 cursor-not-allowed' : 'text-slate-700 cursor-pointer'
+                    formData.doorSale
+                      ? 'text-slate-400 cursor-not-allowed'
+                      : 'text-slate-700 cursor-pointer'
                   }`}
                 >
                   <input
@@ -472,34 +513,9 @@ const CompanyModal = ({
                     checked={formData.orderScheduling}
                     onChange={handleChange}
                     disabled={formData.doorSale}
-                    className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500 cursor-pointer disabled:opacity-40 shrink-0"
+                    className="h-4 w-4 rounded border-slate-300 accent-orange-600 text-orange-600 focus:ring-orange-500 cursor-pointer disabled:opacity-40 shrink-0"
                   />
-                  <span>Recorrência</span>
-                </label>
-
-                <label
-                  title={
-                    formData.type === 'PF'
-                      ? 'Disponível apenas para Pessoa Jurídica (PJ)'
-                      : !formData.inscricaoEstadual
-                        ? 'Preencha a Inscrição Estadual para habilitar'
-                        : undefined
-                  }
-                  className={`flex items-center gap-2 text-xs font-medium select-none ${
-                    formData.type === 'PF' || !formData.inscricaoEstadual
-                      ? 'text-slate-400 cursor-not-allowed'
-                      : 'text-slate-700 cursor-pointer'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    name="emiteNF"
-                    checked={formData.emiteNF}
-                    onChange={handleChange}
-                    disabled={formData.type === 'PF' || !formData.inscricaoEstadual}
-                    className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500 cursor-pointer disabled:opacity-40 shrink-0"
-                  />
-                  <span>Emite NF</span>
+                  <span>Usa Programação</span>
                 </label>
 
                 <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
@@ -508,11 +524,52 @@ const CompanyModal = ({
                     name="isRouteCustomer"
                     checked={formData.isRouteCustomer}
                     onChange={handleChange}
-                    className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500 cursor-pointer shrink-0"
+                    className="h-4 w-4 rounded border-slate-300 accent-orange-600 text-orange-600 focus:ring-orange-500 cursor-pointer shrink-0"
                   />
                   <span>Cliente de Rota</span>
                 </label>
+
+                {formData.type === 'PJ' && (
+                  <label
+                    title={
+                      !formData.inscricaoEstadual
+                        ? 'Preencha a Inscrição Estadual para habilitar'
+                        : undefined
+                    }
+                    className={`flex items-center gap-2 text-xs font-medium select-none ${
+                      !formData.inscricaoEstadual
+                        ? 'text-slate-400 cursor-not-allowed'
+                        : 'text-slate-700 cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      name="emiteNF"
+                      checked={formData.emiteNF}
+                      onChange={handleChange}
+                      disabled={!formData.inscricaoEstadual}
+                      className="h-4 w-4 rounded border-slate-300 accent-orange-600 text-orange-600 focus:ring-orange-500 cursor-pointer disabled:opacity-40 shrink-0"
+                    />
+                    <span>Emite NF-e</span>
+                  </label>
+                )}
+
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    name="doorSale"
+                    checked={formData.doorSale}
+                    onChange={handleChange}
+                    className="h-4 w-4 rounded border-slate-300 accent-orange-600 text-orange-600 focus:ring-orange-500 cursor-pointer shrink-0"
+                  />
+                  <span>Venda na Porta</span>
+                </label>
               </div>
+              {formData.type === 'PJ' && !formData.inscricaoEstadual && (
+                <p className="text-[11px] text-slate-400 mt-2">
+                  Preencha a Inscrição Estadual (IE) para habilitar a opção Emite NF-e.
+                </p>
+              )}
             </div>
           </div>
 
@@ -554,15 +611,30 @@ const CompanyManagement: React.FC<CompanyManagementProps> = ({
     onAdd(companyData);
     setIsAddModalOpen(false);
     setSuccessMessage('Cliente cadastrado com sucesso.');
-    setTimeout(() => setSuccessMessage(null), 3000);
   };
+
+  const normalizeSearchText = (text: string) =>
+    text
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
+  const normalizedSearch = normalizeSearchText(searchTerm.trim());
+  const searchDigits = searchTerm.replace(/\D/g, '');
 
   const filteredCompanies = companies.filter((company) => {
     const matchesSearch =
-      company.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (company.cnpj && company.cnpj.includes(searchTerm)) ||
-      (company.cpf && company.cpf.includes(searchTerm)) ||
-      (company.phone && company.phone.includes(searchTerm));
+      !normalizedSearch ||
+      normalizeSearchText(company.name).includes(normalizedSearch) ||
+      (company.cnpj &&
+        (company.cnpj.includes(searchTerm.trim()) ||
+          (searchDigits.length > 0 && company.cnpj.replace(/\D/g, '').includes(searchDigits)))) ||
+      (company.cpf &&
+        (company.cpf.includes(searchTerm.trim()) ||
+          (searchDigits.length > 0 && company.cpf.replace(/\D/g, '').includes(searchDigits)))) ||
+      (company.phone &&
+        (company.phone.includes(searchTerm.trim()) ||
+          (searchDigits.length > 0 && company.phone.replace(/\D/g, '').includes(searchDigits))));
 
     const matchesFilter = filter === 'Todos' || company.type === filter;
     return matchesSearch && matchesFilter;
@@ -579,10 +651,10 @@ const CompanyManagement: React.FC<CompanyManagementProps> = ({
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Toolbar */}
-      <div className="flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1 min-w-0">
-          <div className="relative flex-1 sm:max-w-xs">
+      {/* Toolbar + Underline Tabs */}
+      <div className="space-y-4">
+        <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3">
+          <div className="relative flex-1 sm:max-w-sm">
             <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
             <input
               type="text"
@@ -602,36 +674,43 @@ const CompanyManagement: React.FC<CompanyManagementProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg self-start sm:self-auto">
-            {(['Todos', 'PJ', 'PF'] as const).map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => setFilter(f)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                  filter === f
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {f}
-              </button>
-            ))}
-          </div>
+          <Button onClick={() => setIsAddModalOpen(true)} className="w-full sm:w-auto justify-center shrink-0">
+            <PlusIcon className="h-4 w-4" />
+            Novo Cliente
+          </Button>
         </div>
 
-        <Button onClick={() => setIsAddModalOpen(true)} className="w-full md:w-auto justify-center">
-          <PlusIcon className="h-4 w-4" />
-          Novo Cliente
-        </Button>
+        <nav
+          aria-label="Filtrar tipo de cliente"
+          className="flex items-center gap-6 border-b border-slate-200 overflow-x-auto overflow-y-hidden"
+        >
+          {(
+            [
+              { id: 'Todos', label: 'Todos' },
+              { id: 'PJ', label: 'Pessoa Jurídica (PJ)' },
+              { id: 'PF', label: 'Pessoa Física (PF)' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilter(tab.id)}
+              className={`pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
+                filter === tab.id
+                  ? 'border-orange-600 text-orange-600 font-semibold'
+                  : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </nav>
       </div>
 
-      {successMessage && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-2.5 rounded-lg text-xs font-medium flex items-center gap-2">
-          <CheckCircleIcon className="h-4 w-4 shrink-0" />
-          <span>{successMessage}</span>
-        </div>
-      )}
+      <SaveSuccessPopup
+        message={successMessage}
+        onClose={() => setSuccessMessage(null)}
+      />
 
       {/* Client Table / List */}
       {filteredCompanies.length > 0 ? (

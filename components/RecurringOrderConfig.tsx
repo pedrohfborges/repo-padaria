@@ -18,322 +18,499 @@ interface RecurringOrderConfigProps {
   onUpdate: (newOrders: RecurringOrderConfig[]) => void;
 }
 
+type EditableRule = RecurringOrderConfig & { id: string };
+
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const WEEKDAYS = [1, 2, 3, 4, 5];
+const WEEKENDS = [0, 6];
+
+const DAYS_SHORT = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
+const DAYS_MED = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const DAYS_FULL = [
+  'Domingo',
+  'Segunda',
+  'Terça',
+  'Quarta',
+  'Quinta',
+  'Sexta',
+  'Sábado',
+];
+
+const createRuleId = () => `rec-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+const getEffectiveDays = (recurrence: RecurringOrderConfig['recurrence']): number[] => {
+  if (recurrence.type === 'daily') return ALL_DAYS;
+  if (recurrence.type === 'weekdays') return WEEKDAYS;
+  if (recurrence.type === 'weekends') return WEEKENDS;
+  return recurrence.daysOfWeek || [];
+};
+
+const getFrequencySummary = (recurrence: RecurringOrderConfig['recurrence']): string => {
+  if (recurrence.type === 'daily') return 'Todos os dias';
+  if (recurrence.type === 'weekdays') return 'Seg a Sex';
+  if (recurrence.type === 'weekends') return 'Sáb e Dom';
+  const days = recurrence.daysOfWeek || [];
+  if (days.length === 0) return 'Nenhum dia selecionado';
+  return days.map((d) => DAYS_MED[d]).join(', ');
+};
+
+const normalizeRulesForPeriod = (
+  recurringOrders: RecurringOrderConfig[] | undefined,
+  period: 'morning' | 'afternoon'
+): EditableRule[] => {
+  const existing = (recurringOrders || []).filter((o) => o.period === period);
+  if (existing.length > 0) {
+    return existing.map((o, idx) => {
+      const normalizedType: RecurrenceType =
+        o.recurrence.type === 'weekends' ? 'custom' : o.recurrence.type;
+      return {
+        ...o,
+        id: o.id || `rec-${period}-${idx}`,
+        items: o.items.map((it) => ({ ...it })),
+        recurrence: {
+          ...o.recurrence,
+          type: normalizedType,
+          daysOfWeek: getEffectiveDays(o.recurrence),
+        },
+      };
+    });
+  }
+  return [
+    {
+      id: `rec-${period}-default`,
+      period,
+      items: [],
+      recurrence: { type: 'daily', daysOfWeek: [...ALL_DAYS] },
+    },
+  ];
+};
+
 const RecurringOrderConfigComponent: React.FC<RecurringOrderConfigProps> = ({
   recurringOrders,
   companyName,
   availableProducts,
   onUpdate,
 }) => {
-  const [morningConfig, setMorningConfig] = useState<RecurringOrderConfig>({
-    period: 'morning',
-    items: [],
-    recurrence: { type: 'daily', daysOfWeek: [0, 1, 2, 3, 4, 5, 6] },
-  });
-
-  const [afternoonConfig, setAfternoonConfig] = useState<RecurringOrderConfig>({
-    period: 'afternoon',
-    items: [],
-    recurrence: { type: 'daily', daysOfWeek: [0, 1, 2, 3, 4, 5, 6] },
-  });
-
+  const [morningRules, setMorningRules] = useState<EditableRule[]>(() =>
+    normalizeRulesForPeriod(recurringOrders, 'morning')
+  );
+  const [afternoonRules, setAfternoonRules] = useState<EditableRule[]>(() =>
+    normalizeRulesForPeriod(recurringOrders, 'afternoon')
+  );
   const [hasChanges, setHasChanges] = useState(false);
 
   useEffect(() => {
-    const morning = recurringOrders?.find((o) => o.period === 'morning');
-    const afternoon = recurringOrders?.find((o) => o.period === 'afternoon');
-
-    if (morning) setMorningConfig(morning);
-    else
-      setMorningConfig({
-        period: 'morning',
-        items: [],
-        recurrence: { type: 'daily', daysOfWeek: [0, 1, 2, 3, 4, 5, 6] },
-      });
-
-    if (afternoon) setAfternoonConfig(afternoon);
-    else
-      setAfternoonConfig({
-        period: 'afternoon',
-        items: [],
-        recurrence: { type: 'daily', daysOfWeek: [0, 1, 2, 3, 4, 5, 6] },
-      });
-
+    setMorningRules(normalizeRulesForPeriod(recurringOrders, 'morning'));
+    setAfternoonRules(normalizeRulesForPeriod(recurringOrders, 'afternoon'));
     setHasChanges(false);
   }, [recurringOrders]);
 
-  const handleAddItem = (period: 'morning' | 'afternoon') => {
-    if (period === 'morning') {
-      setMorningConfig((prev) => ({
-        ...prev,
-        items: [...prev.items, { productName: '', quantity: 1 }],
-      }));
-    } else {
-      setAfternoonConfig((prev) => ({
-        ...prev,
-        items: [...prev.items, { productName: '', quantity: 1 }],
-      }));
-    }
+  const setRulesForPeriod = (
+    period: 'morning' | 'afternoon',
+    updater: (prev: EditableRule[]) => EditableRule[]
+  ) => {
+    if (period === 'morning') setMorningRules(updater);
+    else setAfternoonRules(updater);
     setHasChanges(true);
   };
 
-  const handleRemoveItem = (period: 'morning' | 'afternoon', index: number) => {
-    if (period === 'morning') {
-      setMorningConfig((prev) => ({
+  const handleAddRule = (period: 'morning' | 'afternoon') => {
+    setRulesForPeriod(period, (prev) => {
+      const covered = new Set<number>();
+      prev.forEach((rule) => {
+        if (rule.items.length > 0 || prev.length > 0) {
+          getEffectiveDays(rule.recurrence).forEach((d) => covered.add(d));
+        }
+      });
+
+      const uncovered = ALL_DAYS.filter((d) => !covered.has(d));
+      let nextType: RecurrenceType = 'custom';
+      let nextDays: number[] = [...WEEKENDS];
+
+      if (
+        uncovered.length === 5 &&
+        WEEKDAYS.every((d) => uncovered.includes(d))
+      ) {
+        nextType = 'weekdays';
+        nextDays = [...WEEKDAYS];
+      } else if (uncovered.length > 0) {
+        nextType = 'custom';
+        nextDays = uncovered;
+      } else {
+        nextType = 'custom';
+        nextDays = [...WEEKENDS];
+      }
+
+      const suggestedProduct =
+        prev[prev.length - 1]?.items[0]?.productName || availableProducts[0]?.name || '';
+
+      return [
         ...prev,
-        items: prev.items.filter((_, i) => i !== index),
-      }));
-    } else {
-      setAfternoonConfig((prev) => ({
-        ...prev,
-        items: prev.items.filter((_, i) => i !== index),
-      }));
-    }
-    setHasChanges(true);
+        {
+          id: createRuleId(),
+          period,
+          items: suggestedProduct ? [{ productName: suggestedProduct, quantity: 1 }] : [],
+          recurrence: {
+            type: nextType,
+            daysOfWeek: nextDays,
+          },
+        },
+      ];
+    });
+  };
+
+  const handleRemoveRule = (period: 'morning' | 'afternoon', ruleId: string) => {
+    setRulesForPeriod(period, (prev) => {
+      const remaining = prev.filter((r) => r.id !== ruleId);
+      if (remaining.length === 0) {
+        return [
+          {
+            id: createRuleId(),
+            period,
+            items: [],
+            recurrence: { type: 'daily', daysOfWeek: [...ALL_DAYS] },
+          },
+        ];
+      }
+      return remaining;
+    });
+  };
+
+  const handleAddItem = (period: 'morning' | 'afternoon', ruleId: string) => {
+    setRulesForPeriod(period, (prev) =>
+      prev.map((rule) =>
+        rule.id === ruleId
+          ? { ...rule, items: [...rule.items, { productName: '', quantity: 1 }] }
+          : rule
+      )
+    );
+  };
+
+  const handleRemoveItem = (
+    period: 'morning' | 'afternoon',
+    ruleId: string,
+    index: number
+  ) => {
+    setRulesForPeriod(period, (prev) =>
+      prev.map((rule) =>
+        rule.id === ruleId
+          ? { ...rule, items: rule.items.filter((_, i) => i !== index) }
+          : rule
+      )
+    );
   };
 
   const handleItemChange = (
     period: 'morning' | 'afternoon',
+    ruleId: string,
     index: number,
     field: 'productName' | 'quantity',
     value: string | number
   ) => {
-    const updateFn = (prev: RecurringOrderConfig) => {
-      const newItems = prev.items.map((item, i) => {
-        if (i === index) {
+    setRulesForPeriod(period, (prev) =>
+      prev.map((rule) => {
+        if (rule.id !== ruleId) return rule;
+        const newItems = rule.items.map((item, i) => {
+          if (i !== index) return item;
           if (field === 'quantity') {
             const val = Number(value);
             return { ...item, quantity: isNaN(val) || val < 1 ? 1 : val };
           }
           return { ...item, productName: value as string };
-        }
-        return item;
-      });
-      return { ...prev, items: newItems };
-    };
-
-    if (period === 'morning') setMorningConfig(updateFn);
-    else setAfternoonConfig(updateFn);
-    setHasChanges(true);
+        });
+        return { ...rule, items: newItems };
+      })
+    );
   };
 
   const handleRecurrenceTypeChange = (
     period: 'morning' | 'afternoon',
+    ruleId: string,
     type: RecurrenceType
   ) => {
-    const updateFn = (prev: RecurringOrderConfig) => {
-      let days = prev.recurrence.daysOfWeek || [0, 1, 2, 3, 4, 5, 6];
-      if (type === 'daily') days = [0, 1, 2, 3, 4, 5, 6];
-      else if (type === 'weekdays') days = [1, 2, 3, 4, 5];
-      return { ...prev, recurrence: { ...prev.recurrence, type, daysOfWeek: days } };
-    };
-
-    if (period === 'morning') setMorningConfig(updateFn);
-    else setAfternoonConfig(updateFn);
-    setHasChanges(true);
+    setRulesForPeriod(period, (prev) =>
+      prev.map((rule) => {
+        if (rule.id !== ruleId) return rule;
+        let days = rule.recurrence.daysOfWeek || [...ALL_DAYS];
+        if (type === 'daily') days = [...ALL_DAYS];
+        else if (type === 'weekdays') days = [...WEEKDAYS];
+        else if (type === 'weekends') days = [...WEEKENDS];
+        return { ...rule, recurrence: { ...rule.recurrence, type, daysOfWeek: days } };
+      })
+    );
   };
 
-  const toggleDay = (period: 'morning' | 'afternoon', day: number) => {
-    const updateFn = (prev: RecurringOrderConfig) => {
-      if (prev.recurrence.type !== 'custom') return prev;
-      const currentDays = prev.recurrence.daysOfWeek || [];
-      const newDays = currentDays.includes(day)
-        ? currentDays.filter((d) => d !== day)
-        : [...currentDays, day].sort();
-      return { ...prev, recurrence: { ...prev.recurrence, daysOfWeek: newDays } };
-    };
-
-    if (period === 'morning') setMorningConfig(updateFn);
-    else setAfternoonConfig(updateFn);
-    setHasChanges(true);
+  const toggleDay = (period: 'morning' | 'afternoon', ruleId: string, day: number) => {
+    setRulesForPeriod(period, (prev) =>
+      prev.map((rule) => {
+        if (rule.id !== ruleId) return rule;
+        const baseDays = getEffectiveDays(rule.recurrence);
+        const newDays = baseDays.includes(day)
+          ? baseDays.filter((d) => d !== day)
+          : [...baseDays, day].sort();
+        return {
+          ...rule,
+          recurrence: { ...rule.recurrence, type: 'custom', daysOfWeek: newDays },
+        };
+      })
+    );
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const finalOrders: RecurringOrderConfig[] = [];
-
-    const validMorningItems = morningConfig.items.filter((it) => it.productName !== '');
-    if (validMorningItems.length > 0) {
-      finalOrders.push({ ...morningConfig, items: validMorningItems });
-    }
-
-    const validAfternoonItems = afternoonConfig.items.filter((it) => it.productName !== '');
-    if (validAfternoonItems.length > 0) {
-      finalOrders.push({ ...afternoonConfig, items: validAfternoonItems });
-    }
+    const allRules = [...morningRules, ...afternoonRules];
+    const finalOrders: RecurringOrderConfig[] = allRules
+      .map((rule) => ({
+        id: rule.id,
+        period: rule.period,
+        items: rule.items.filter((it) => it.productName !== '' && it.quantity > 0),
+        recurrence: {
+          ...rule.recurrence,
+          daysOfWeek: getEffectiveDays(rule.recurrence),
+        },
+      }))
+      .filter((rule) => rule.items.length > 0);
 
     onUpdate(finalOrders);
     setHasChanges(false);
   };
 
   const handleCancel = () => {
-    const morning = recurringOrders?.find((o) => o.period === 'morning');
-    const afternoon = recurringOrders?.find((o) => o.period === 'afternoon');
-
-    if (morning) setMorningConfig(morning);
-    else
-      setMorningConfig({
-        period: 'morning',
-        items: [],
-        recurrence: { type: 'daily', daysOfWeek: [0, 1, 2, 3, 4, 5, 6] },
-      });
-
-    if (afternoon) setAfternoonConfig(afternoon);
-    else
-      setAfternoonConfig({
-        period: 'afternoon',
-        items: [],
-        recurrence: { type: 'daily', daysOfWeek: [0, 1, 2, 3, 4, 5, 6] },
-      });
-
+    setMorningRules(normalizeRulesForPeriod(recurringOrders, 'morning'));
+    setAfternoonRules(normalizeRulesForPeriod(recurringOrders, 'afternoon'));
     setHasChanges(false);
   };
 
-  const daysLabels = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
-  const fullDaysLabels = [
-    'Domingo',
-    'Segunda',
-    'Terça',
-    'Quarta',
-    'Quinta',
-    'Sexta',
-    'Sábado',
-  ];
+  const getOverlappingDays = (rules: EditableRule[]): number[] => {
+    const dayCounts = new Map<number, number>();
+    rules.forEach((rule) => {
+      const hasValidItems = rule.items.some((it) => it.productName !== '');
+      if (!hasValidItems) return;
+      getEffectiveDays(rule.recurrence).forEach((d) => {
+        dayCounts.set(d, (dayCounts.get(d) || 0) + 1);
+      });
+    });
+    return ALL_DAYS.filter((d) => (dayCounts.get(d) || 0) > 1);
+  };
 
   const renderPeriodConfig = (period: 'morning' | 'afternoon') => {
-    const config = period === 'morning' ? morningConfig : afternoonConfig;
+    const rules = period === 'morning' ? morningRules : afternoonRules;
     const isMorning = period === 'morning';
     const Icon = isMorning ? SunIcon : MoonIcon;
+    const activeRulesCount = rules.filter((r) => r.items.length > 0).length;
+    const totalItemsCount = rules.reduce((acc, r) => acc + r.items.length, 0);
+    const overlappingDays = getOverlappingDays(rules);
 
     return (
-      <div className="bg-slate-50/70 p-5 rounded-xl border border-slate-200/80 space-y-5">
-        <div className="flex items-center gap-2.5 pb-3 border-b border-slate-200/70">
-          <div
-            className={`p-2 rounded-lg ${
-              isMorning ? 'bg-amber-50 text-amber-600' : 'bg-indigo-50 text-indigo-600'
-            }`}
-          >
-            <Icon className="h-4 w-4" />
-          </div>
-          <div>
-            <h4 className="text-sm font-display font-semibold text-slate-900">
-              {isMorning ? 'Turno da Manhã' : 'Turno da Tarde'}
-            </h4>
-            <p className="text-xs text-slate-500">
-              {config.items.length} item(ns) configurado(s)
-            </p>
-          </div>
-        </div>
-
-        {/* Items */}
-        <div className="space-y-2.5">
-          {config.items.map((item, index) => (
-            <div key={index} className="flex items-end gap-2">
-              <div className="flex-1">
-                <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                  Produto
-                </label>
-                <select
-                  value={item.productName}
-                  onChange={(e) =>
-                    handleItemChange(period, index, 'productName', e.target.value)
-                  }
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm text-slate-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15"
-                >
-                  <option value="" disabled>
-                    Escolha o produto
-                  </option>
-                  {availableProducts.map((p) => (
-                    <option key={p.id} value={p.name}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="w-20">
-                <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                  Qtd
-                </label>
-                <input
-                  type="number"
-                  value={isNaN(item.quantity) ? '' : item.quantity}
-                  onChange={(e) =>
-                    handleItemChange(period, index, 'quantity', e.target.value)
-                  }
-                  className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-sm font-mono tabular-nums text-center text-slate-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => handleRemoveItem(period, index)}
-                className="p-2.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                title="Remover item"
-              >
-                <TrashIcon className="h-4 w-4" />
-              </button>
+      <div className="bg-slate-50/70 p-5 rounded-xl border border-slate-200/80 space-y-4">
+        <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200/70">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`p-2 rounded-lg shrink-0 ${
+                isMorning ? 'bg-amber-50 text-amber-600' : 'bg-indigo-50 text-indigo-600'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
             </div>
-          ))}
+            <div className="min-w-0">
+              <h4 className="text-sm font-display font-semibold text-slate-900">
+                {isMorning ? 'Turno da Manhã' : 'Turno da Tarde'}
+              </h4>
+              <p className="text-xs text-slate-500">
+                {rules.length > 1
+                  ? `${rules.length} recorrências · ${totalItemsCount} item(ns)`
+                  : `${totalItemsCount} item(ns) configurado(s)`}
+                {activeRulesCount === 0 && rules.length > 1 ? '' : ''}
+              </p>
+            </div>
+          </div>
 
           <button
             type="button"
-            onClick={() => handleAddItem(period)}
-            className="flex items-center justify-center gap-1.5 w-full py-2 border border-dashed border-slate-300 rounded-lg text-xs font-medium text-slate-600 hover:bg-white hover:border-orange-400 hover:text-orange-600 transition-colors cursor-pointer"
+            onClick={() => handleAddRule(period)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-700 hover:border-orange-400 hover:text-orange-600 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
           >
             <PlusIcon className="h-3.5 w-3.5" />
-            Adicionar Produto
+            Nova Recorrência
           </button>
         </div>
 
-        {/* Frequency */}
-        <div className="pt-3 border-t border-slate-200/70">
-          <span className="flex items-center gap-1.5 text-xs font-medium text-slate-600 mb-2.5">
-            <CalendarDaysIcon className="h-4 w-4 text-slate-400" />
-            Frequência de entrega
-          </span>
-          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-200/70 rounded-lg">
-            {(['daily', 'weekdays', 'custom'] as RecurrenceType[]).map((type) => (
-              <button
-                key={type}
-                type="button"
-                onClick={() => handleRecurrenceTypeChange(period, type)}
-                className={`py-1.5 px-2 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                  config.recurrence.type === type
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {type === 'daily' ? 'Diário' : type === 'weekdays' ? 'Seg a Sex' : 'Personalizado'}
-              </button>
-            ))}
+        {overlappingDays.length > 0 && (
+          <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2 text-xs text-amber-800">
+            <ExclamationCircleIcon className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              <strong>Sobreposição:</strong>{' '}
+              {overlappingDays.map((d) => DAYS_FULL[d]).join(', ')} aparece(m) em mais de uma
+              recorrência deste turno (as quantidades serão somadas nesses dias).
+            </span>
           </div>
+        )}
 
-          <div
-            className={`mt-3 p-3 bg-white border border-slate-200 rounded-lg transition-opacity ${
-              config.recurrence.type === 'custom'
-                ? 'opacity-100'
-                : 'opacity-40 pointer-events-none'
-            }`}
-          >
-            <div className="flex justify-center gap-1.5">
-              {daysLabels.map((label, index) => {
-                const active = config.recurrence.daysOfWeek?.includes(index);
-                return (
+        <div className="space-y-4">
+          {rules.map((config, ruleIdx) => {
+            const activeDays = getEffectiveDays(config.recurrence);
+
+            return (
+              <div
+                key={config.id}
+                className="bg-white p-4 rounded-xl border border-slate-200/80 space-y-4"
+              >
+                <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xs font-semibold text-slate-800">
+                      Recorrência {ruleIdx + 1}
+                    </span>
+                    <span className="text-[11px] text-slate-400 truncate">
+                      · {getFrequencySummary(config.recurrence)}
+                    </span>
+                  </div>
+                  {(rules.length > 1 || config.items.length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveRule(period, config.id)}
+                      className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors cursor-pointer"
+                      title={
+                        rules.length > 1
+                          ? 'Remover esta recorrência'
+                          : 'Limpar esta recorrência'
+                      }
+                    >
+                      <TrashIcon className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Items */}
+                <div className="space-y-2.5">
+                  {config.items.map((item, index) => (
+                    <div key={index} className="flex items-end gap-2">
+                      <div className="flex-1">
+                        <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                          Produto
+                        </label>
+                        <select
+                          value={item.productName}
+                          onChange={(e) =>
+                            handleItemChange(
+                              period,
+                              config.id,
+                              index,
+                              'productName',
+                              e.target.value
+                            )
+                          }
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm text-slate-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15"
+                        >
+                          <option value="" disabled>
+                            Escolha o produto
+                          </option>
+                          {availableProducts.map((p) => (
+                            <option key={p.id} value={p.name}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="w-20">
+                        <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                          Qtd
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={isNaN(item.quantity) ? '' : item.quantity}
+                          onChange={(e) =>
+                            handleItemChange(
+                              period,
+                              config.id,
+                              index,
+                              'quantity',
+                              e.target.value
+                            )
+                          }
+                          className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-sm font-mono tabular-nums text-center text-slate-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveItem(period, config.id, index)}
+                        className="p-2.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                        title="Remover item"
+                      >
+                        <TrashIcon className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+
                   <button
-                    key={index}
                     type="button"
-                    onClick={() => toggleDay(period, index)}
-                    title={fullDaysLabels[index]}
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center font-medium text-xs transition-colors border cursor-pointer ${
-                      active
-                        ? 'bg-orange-600 border-orange-600 text-white'
-                        : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'
-                    }`}
+                    onClick={() => handleAddItem(period, config.id)}
+                    className="flex items-center justify-center gap-1.5 w-full py-2 border border-dashed border-slate-300 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-50 hover:border-orange-400 hover:text-orange-600 transition-colors cursor-pointer"
                   >
-                    {label}
+                    <PlusIcon className="h-3.5 w-3.5" />
+                    Adicionar Produto
                   </button>
-                );
-              })}
-            </div>
-          </div>
+                </div>
+
+                {/* Frequency */}
+                <div className="pt-3 border-t border-slate-100">
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-slate-600 mb-2.5">
+                    <CalendarDaysIcon className="h-4 w-4 text-slate-400" />
+                    Frequência de entrega
+                  </span>
+                  <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg">
+                    {(
+                      [
+                        { id: 'daily', label: 'Diário' },
+                        { id: 'weekdays', label: 'Seg a Sex' },
+                        { id: 'custom', label: 'Personalizado' },
+                      ] as { id: RecurrenceType; label: string }[]
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          handleRecurrenceTypeChange(period, config.id, opt.id)
+                        }
+                        className={`py-1.5 px-2 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                          config.recurrence.type === opt.id
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="mt-2.5 p-2.5 bg-slate-50/70 border border-slate-200/80 rounded-lg">
+                    <div className="flex justify-center gap-1.5">
+                      {DAYS_SHORT.map((label, dayIdx) => {
+                        const active = activeDays.includes(dayIdx);
+                        return (
+                          <button
+                            key={dayIdx}
+                            type="button"
+                            onClick={() => toggleDay(period, config.id, dayIdx)}
+                            title={DAYS_FULL[dayIdx]}
+                            className={`w-8 h-8 rounded-lg flex items-center justify-center font-medium text-xs transition-colors border cursor-pointer ${
+                              active
+                                ? config.recurrence.type === 'custom'
+                                  ? 'bg-orange-600 border-orange-600 text-white'
+                                  : 'bg-orange-50 border-orange-300 text-orange-700'
+                                : 'bg-white border-slate-200 text-slate-400 hover:border-slate-300 hover:text-slate-600'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
     );
@@ -347,7 +524,7 @@ const RecurringOrderConfigComponent: React.FC<RecurringOrderConfigProps> = ({
             Pedidos Recorrentes
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Configure os itens e os dias da semana para geração automática de previsões de{' '}
+            Configure uma ou mais regras por turno e dias da semana para geração automática de previsões de{' '}
             {companyName}.
           </p>
           {availableProducts.length === 0 && (
@@ -360,7 +537,7 @@ const RecurringOrderConfigComponent: React.FC<RecurringOrderConfigProps> = ({
           )}
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
           {renderPeriodConfig('morning')}
           {renderPeriodConfig('afternoon')}
         </div>

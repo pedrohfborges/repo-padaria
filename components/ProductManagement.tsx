@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { Product } from '../types';
 import Input from './common/Input';
 import Button from './common/Button';
-import { TrashIcon, TagIcon, PencilIcon, PlusIcon, XMarkIcon, MagnifyingGlassIcon, CheckCircleIcon } from './Icons';
+import SaveSuccessPopup from './common/SaveSuccessPopup';
+import { TrashIcon, TagIcon, PencilIcon, PlusIcon, XMarkIcon, MagnifyingGlassIcon } from './Icons';
 
 const ProductModal = ({
   product,
@@ -19,16 +20,10 @@ const ProductModal = ({
   const isEditing = Boolean('id' in product && product.id);
   const [formData, setFormData] = useState({
     name: product.name || '',
-    category: product.category || '',
-    ncm: product.ncm || '',
-    cfop: product.cfop || '',
-    unit: product.unit || 'UNID',
+    ncm: product.ncm || '19059090',
+    cfop: product.cfop || '5102',
     gramsPerUnit:
-      product.gramsPerUnit !== undefined
-        ? String(product.gramsPerUnit)
-        : product.unit?.toUpperCase() === 'KG'
-          ? '1000'
-          : '50',
+      product.gramsPerUnit !== undefined ? String(product.gramsPerUnit) : '50',
   });
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -38,15 +33,13 @@ const ProductModal = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name || !formData.category || !formData.ncm || !formData.cfop) return;
+    if (!formData.name || !formData.ncm || !formData.cfop) return;
     const parsedGrams = Math.max(1, Number(formData.gramsPerUnit) || 50);
     onSave({
       ...product,
       name: formData.name,
-      category: formData.category,
       ncm: formData.ncm,
       cfop: formData.cfop,
-      unit: formData.unit,
       gramsPerUnit: parsedGrams,
     } as Product);
   };
@@ -88,24 +81,6 @@ const ProductModal = ({
             onChange={handleChange}
             required
           />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input
-              label="Categoria"
-              name="category"
-              placeholder="Ex: Pães, Bolos"
-              value={formData.category}
-              onChange={handleChange}
-              required
-            />
-            <Input
-              label="Unidade"
-              name="unit"
-              placeholder="UNID / KG"
-              value={formData.unit}
-              onChange={handleChange}
-              required
-            />
-          </div>
 
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1.5">
@@ -188,12 +163,10 @@ const ProductManagement: React.FC<ProductManagementProps> = ({
 }) => {
   const [modalProduct, setModalProduct] = useState<Partial<Product> | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<string>('Todos');
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const showSuccess = (msg: string) => {
     setSuccessMessage(msg);
-    setTimeout(() => setSuccessMessage(null), 3000);
   };
 
   const handleSave = (productData: Omit<Product, 'id'> | Product) => {
@@ -207,15 +180,21 @@ const ProductManagement: React.FC<ProductManagementProps> = ({
     setModalProduct(null);
   };
 
-  const categories = ['Todos', ...Array.from(new Set(products.map((p) => p.category).filter(Boolean)))];
+  const normalizeSearchText = (text: string) =>
+    text
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
+  const normalizedQuery = normalizeSearchText(searchQuery.trim());
 
   const filteredProducts = products.filter((product) => {
-    const matchesSearch =
-      product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      product.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      product.ncm.includes(searchQuery);
-    const matchesCat = selectedCategory === 'Todos' || product.category === selectedCategory;
-    return matchesSearch && matchesCat;
+    if (!normalizedQuery) return true;
+    return (
+      normalizeSearchText(product.name).includes(normalizedQuery) ||
+      (product.ncm || '').includes(searchQuery.trim()) ||
+      (product.cfop || '').includes(searchQuery.trim())
+    );
   });
 
   return (
@@ -227,7 +206,7 @@ const ProductManagement: React.FC<ProductManagementProps> = ({
             <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
             <input
               type="text"
-              placeholder="Buscar produto, categoria ou NCM..."
+              placeholder="Buscar produto ou NCM..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-9 pr-8 py-2 bg-white border border-slate-200 rounded-lg text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15 transition-colors"
@@ -242,25 +221,6 @@ const ProductManagement: React.FC<ProductManagementProps> = ({
               </button>
             )}
           </div>
-
-          {categories.length > 1 && (
-            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg overflow-x-auto">
-              {categories.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                    selectedCategory === cat
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         <Button onClick={() => setModalProduct({})}>
@@ -269,12 +229,10 @@ const ProductManagement: React.FC<ProductManagementProps> = ({
         </Button>
       </div>
 
-      {successMessage && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-2.5 rounded-lg text-xs font-medium flex items-center gap-2">
-          <CheckCircleIcon className="h-4 w-4 shrink-0" />
-          <span>{successMessage}</span>
-        </div>
-      )}
+      <SaveSuccessPopup
+        message={successMessage}
+        onClose={() => setSuccessMessage(null)}
+      />
 
       {/* Data Table */}
       {products.length > 0 ? (
@@ -285,8 +243,6 @@ const ProductManagement: React.FC<ProductManagementProps> = ({
                 <thead>
                   <tr className="border-b border-slate-200/80 bg-slate-50/70">
                     <th className="py-3 px-4 text-xs font-medium text-slate-500">Produto</th>
-                    <th className="py-3 px-4 text-xs font-medium text-slate-500">Categoria</th>
-                    <th className="py-3 px-4 text-xs font-medium text-slate-500">Unidade</th>
                     <th className="py-3 px-4 text-xs font-medium text-slate-500">Peso (g)</th>
                     <th className="py-3 px-4 text-xs font-medium text-slate-500">NCM</th>
                     <th className="py-3 px-4 text-xs font-medium text-slate-500">CFOP</th>
@@ -308,14 +264,8 @@ const ProductManagement: React.FC<ProductManagementProps> = ({
                           <span className="text-sm font-medium text-slate-900">{product.name}</span>
                         </div>
                       </td>
-                      <td className="py-3.5 px-4 text-sm text-slate-600">{product.category}</td>
-                      <td className="py-3.5 px-4 text-xs font-mono text-slate-500">{product.unit || 'UNID'}</td>
                       <td className="py-3.5 px-4 text-xs font-mono tabular-nums text-slate-700">
-                        {product.gramsPerUnit
-                          ? `${product.gramsPerUnit} g`
-                          : product.unit?.toUpperCase() === 'KG'
-                            ? '1000 g'
-                            : '50 g'}
+                        {product.gramsPerUnit ? `${product.gramsPerUnit} g` : '50 g'}
                       </td>
                       <td className="py-3.5 px-4 text-xs font-mono tabular-nums text-slate-600">{product.ncm}</td>
                       <td className="py-3.5 px-4 text-xs font-mono tabular-nums text-slate-600">{product.cfop}</td>
@@ -359,13 +309,10 @@ const ProductManagement: React.FC<ProductManagementProps> = ({
             </p>
             <button
               type="button"
-              onClick={() => {
-                setSearchQuery('');
-                setSelectedCategory('Todos');
-              }}
+              onClick={() => setSearchQuery('')}
               className="mt-2 text-xs font-medium text-orange-600 hover:text-orange-700 cursor-pointer"
             >
-              Limpar filtros
+              Limpar busca
             </button>
           </div>
         )
