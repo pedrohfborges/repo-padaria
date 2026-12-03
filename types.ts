@@ -53,9 +53,10 @@ export interface CompanyProductSetting {
   priceUnit?: ProductPriceUnit;
 }
 
-export type RecurrenceType = 'daily' | 'weekdays' | 'weekly' | 'custom';
+export type RecurrenceType = 'daily' | 'weekdays' | 'weekends' | 'weekly' | 'custom';
 
 export interface RecurringOrderConfig {
+  id?: string;
   period: 'morning' | 'afternoon';
   items: Omit<OrderItem, 'id' | 'price'>[];
   recurrence: {
@@ -112,6 +113,11 @@ export interface SystemSettings {
   companyName: string;
   logoUrl: string;
   address: string;
+  number?: string;
+  bairro?: string;
+  cep?: string;
+  municipio?: string;
+  uf?: string;
   phone: string;
   email: string;
   cnpj: string;

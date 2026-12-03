@@ -135,6 +135,13 @@ export const buildNFeItems = (
   });
 };
 
+const UF_CODE_MAP: Record<string, string> = {
+  RO: '11', AC: '12', AM: '13', RR: '14', PA: '15', AP: '16', TO: '17',
+  MA: '21', PI: '22', CE: '23', RN: '24', PB: '25', PE: '26', AL: '27',
+  SE: '28', BA: '29', MG: '31', ES: '32', RJ: '33', SP: '35', PR: '41',
+  SC: '42', RS: '43', MS: '50', MT: '51', GO: '52', DF: '53',
+};
+
 export const generateNFeXML = (
   settings: SystemSettings,
   client: Company,
@@ -146,8 +153,9 @@ export const generateNFeXML = (
 ) => {
   const now = new Date();
   const dhEmi = now.toISOString().split('.')[0] + '-03:00';
+  const emitUf = (settings.uf || 'MG').toUpperCase();
+  const cUF = UF_CODE_MAP[emitUf] || '31';
   const cMunFG = '3106200';
-  const cUF = '31';
 
   const cNF = Math.floor(Math.random() * 99999999)
     .toString()
@@ -266,17 +274,17 @@ export const generateNFeXML = (
         <CNPJ>${settings.cnpj.replace(/\D/g, '')}</CNPJ>
         <xNome>${escapeXml(settings.companyName.toUpperCase())}</xNome>
         <enderEmit>
-          <xLgr>${escapeXml(settings.address.split(',')[0] || 'Rua Principal')}</xLgr>
-          <nro>${escapeXml(settings.address.split(',')[1]?.trim() || 'S/N')}</nro>
-          <xBairro>Centro</xBairro>
+          <xLgr>${escapeXml((settings.number ? settings.address : settings.address.split(',')[0]) || 'Rua Principal')}</xLgr>
+          <nro>${escapeXml(settings.number || settings.address.split(',')[1]?.trim() || 'S/N')}</nro>
+          <xBairro>${escapeXml(settings.bairro || 'Centro')}</xBairro>
           <cMun>${cMunFG}</cMun>
-          <xMun>Belo Horizonte</xMun>
-          <UF>MG</UF>
-          <CEP>31310300</CEP>
+          <xMun>${escapeXml(settings.municipio || 'Belo Horizonte')}</xMun>
+          <UF>${escapeXml(emitUf)}</UF>
+          <CEP>${(settings.cep || '').replace(/\D/g, '') || '31310300'}</CEP>
           <cPais>1058</cPais>
           <fone>${settings.phone.replace(/\D/g, '')}</fone>
         </enderEmit>
-        <IE>${settings.ie?.replace(/\D/g, '') || '0019419260070'}</IE>
+        <IE>${(settings.ie || '').replace(/\D/g, '')}</IE>
         <CRT>${settings.crt || '1'}</CRT>
       </emit>
       <dest>
