@@ -9,7 +9,7 @@ interface CardProps {
 const Card: React.FC<CardProps> = ({ children, className = '', onClick }) => {
   return (
     <div
-      className={`bg-white rounded-xl border border-slate-200/90 ${className}`}
+      className={`bg-white rounded-xl border border-slate-200/80 ${className}`}
       onClick={onClick}
     >
       {children}

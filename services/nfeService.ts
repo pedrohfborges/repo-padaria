@@ -11,8 +11,6 @@ const escapeXml = (str: string): string =>
 
 export interface NFeConsolidatedItem {
   productName: string;
-  ncm: string;
-  cfop: string;
   totalUnits: number;
   gramsPerUnit: number;
   totalKg: number;
@@ -78,6 +76,7 @@ export const buildNFeItems = (
     const totalKg = (entry.totalUnits * gramsPerUnit) / 1000;
     const clientPriceUnit = getSettingPriceUnit(setting, product);
 
+    // Resolve price per unit and price per kg consistently
     let unitPrice = 0;
     let kgPrice = 0;
 
@@ -97,6 +96,7 @@ export const buildNFeItems = (
           : entry.fallbackKgPrice * (gramsPerUnit / 1000);
     } else if (entry.fallbackItemPrice > 0) {
       if (clientPriceUnit === 'KG') {
+        // Legacy order may have stored kgPrice directly in item.price
         kgPrice = entry.fallbackItemPrice;
         unitPrice = entry.fallbackItemPrice * (gramsPerUnit / 1000);
       } else {
@@ -122,8 +122,6 @@ export const buildNFeItems = (
 
     return {
       productName: entry.productName,
-      ncm: product?.ncm || '19059090',
-      cfop: product?.cfop || '5102',
       totalUnits: entry.totalUnits,
       gramsPerUnit,
       totalKg,
@@ -164,8 +162,8 @@ export const generateNFeXML = (
       const cProd =
         product?.id.replace(/\D/g, '').substring(0, 13).padStart(13, '0') ||
         (index + 1).toString().padStart(13, '0');
-      const ncm = item.ncm;
-      const cfop = item.cfop;
+      const ncm = product?.ncm || '19059090';
+      const cfop = product?.cfop || '5102';
       const uCom = item.uCom;
 
       return `

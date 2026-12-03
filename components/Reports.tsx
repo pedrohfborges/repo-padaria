@@ -1,166 +1,301 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Company, Product, SystemSettings } from '../types';
 import Card from './common/Card';
+import Avatar from './common/Avatar';
+import { ChartBarIcon, DocumentTextIcon } from './Icons';
 import MonthlyClosingReport from './MonthlyClosingReport';
-import { getLocalDateString } from '../src/services/orderService';
+
+export type ReportsTab = 'overview' | 'monthly-closing';
 
 interface ReportsProps {
   companies: Company[];
   products: Product[];
   settings: SystemSettings;
-  initialTab?: 'overview' | 'closing';
-  initialCompanyId?: string;
+  initialTab?: ReportsTab;
+  initialCompanyId?: string | null;
 }
+
+type PeriodFilter = '7d' | 'month' | '30d' | 'all';
+type ChartMetric = 'revenue' | 'units';
 
 const Reports: React.FC<ReportsProps> = ({
   companies,
   products,
   settings,
   initialTab = 'overview',
-  initialCompanyId,
+  initialCompanyId = null,
 }) => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'closing'>(
-    initialCompanyId ? 'closing' : initialTab
-  );
-  const [range, setRange] = useState<'7d' | 'month' | '30d' | 'all'>('30d');
+  const [activeTab, setActiveTab] = useState<ReportsTab>(initialTab);
+  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('30d');
+  const [chartMetric, setChartMetric] = useState<ChartMetric>('revenue');
+  const [hoveredDayIdx, setHoveredDayIdx] = useState<number | null>(null);
+  const [hoveredChannel, setHoveredChannel] = useState<string | null>(null);
 
   useEffect(() => {
-    if (initialCompanyId) {
-      setActiveTab('closing');
-    } else if (initialTab) {
+    if (initialTab) {
       setActiveTab(initialTab);
     }
   }, [initialTab, initialCompanyId]);
 
-  const analytics = useMemo(() => {
-    const today = getLocalDateString(0);
-    const monthPrefix = today.slice(0, 7);
-    const cutoff7 = getLocalDateString(-6);
-    const cutoff30 = getLocalDateString(-29);
+  const formatLocalDate = (d: Date): string => {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
 
+  const { startDateStr, endDateStr } = useMemo(() => {
+    const now = new Date();
+    if (periodFilter === 'all') {
+      return { startDateStr: '', endDateStr: '' };
+    }
+    if (periodFilter === 'month') {
+      const start = new Date(now.getFullYear(), now.getMonth(), 1);
+      const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+      return { startDateStr: formatLocalDate(start), endDateStr: formatLocalDate(end) };
+    }
+    const daysBack = periodFilter === '7d' ? 6 : 29;
+    const start = new Date(now);
+    start.setDate(start.getDate() - daysBack);
+    return { startDateStr: formatLocalDate(start), endDateStr: formatLocalDate(now) };
+  }, [periodFilter]);
+
+  const metrics = useMemo(() => {
     let totalRevenue = 0;
     let totalOrders = 0;
     let totalUnits = 0;
-    let doorRevenue = 0;
-    let routeRevenue = 0;
+    const productStats: Record<string, { quantity: number; revenue: number }> = {};
+    const dailyStats: Record<
+      string,
+      { date: string; revenue: number; units: number; orders: number }
+    > = {};
+    const channelStats = {
+      morning: { label: 'Manhã', orders: 0, units: 0, revenue: 0, color: '#ea580c' },
+      afternoon: { label: 'Tarde', orders: 0, units: 0, revenue: 0, color: '#0f172a' },
+      door: { label: 'Venda na Porta', orders: 0, units: 0, revenue: 0, color: '#f59e0b' },
+    };
 
-    const byDate = new Map<string, number>();
-    const byProduct = new Map<string, { units: number; revenue: number }>();
-    const byClient = new Map<string, { orders: number; revenue: number }>();
+    const companyStats: {
+      company: Company;
+      ordersCount: number;
+      revenue: number;
+      units: number;
+    }[] = [];
 
     companies.forEach((company) => {
+      let compRevenue = 0;
+      let compOrders = 0;
+      let compUnits = 0;
+
       company.orders.forEach((order) => {
         if (order.status !== 'confirmed') return;
-        const d = order.date.split('T')[0];
+        const orderDate = order.date.split('T')[0];
+        if (startDateStr && orderDate < startDateStr) return;
+        if (endDateStr && orderDate > endDateStr) return;
 
-        if (range === '7d' && d < cutoff7) return;
-        if (range === '30d' && d < cutoff30) return;
-        if (range === 'month' && !d.startsWith(monthPrefix)) return;
-
-        const orderTotal = order.items.reduce(
-          (sum, it) => sum + it.quantity * (it.price || 0),
-          0
-        );
-        const orderUnits = order.items.reduce((sum, it) => sum + it.quantity, 0);
-
-        totalRevenue += orderTotal;
+        compOrders += 1;
         totalOrders += 1;
-        totalUnits += orderUnits;
 
-        if (order.isDoorSale) {
-          doorRevenue += orderTotal;
-        } else {
-          routeRevenue += orderTotal;
+        if (!dailyStats[orderDate]) {
+          dailyStats[orderDate] = { date: orderDate, revenue: 0, units: 0, orders: 0 };
         }
+        dailyStats[orderDate].orders += 1;
 
-        byDate.set(d, (byDate.get(d) || 0) + orderTotal);
+        const channelKey = order.isDoorSale
+          ? 'door'
+          : order.period === 'afternoon'
+            ? 'afternoon'
+            : 'morning';
+        channelStats[channelKey].orders += 1;
 
-        const cEntry = byClient.get(company.name) || { orders: 0, revenue: 0 };
-        cEntry.orders += 1;
-        cEntry.revenue += orderTotal;
-        byClient.set(company.name, cEntry);
+        order.items.forEach((item) => {
+          const itemRevenue = item.quantity * (item.price || 0);
+          compRevenue += itemRevenue;
+          compUnits += item.quantity;
+          totalRevenue += itemRevenue;
+          totalUnits += item.quantity;
 
-        order.items.forEach((it) => {
-          const pEntry = byProduct.get(it.productName) || { units: 0, revenue: 0 };
-          pEntry.units += it.quantity;
-          pEntry.revenue += it.quantity * (it.price || 0);
-          byProduct.set(it.productName, pEntry);
+          dailyStats[orderDate].revenue += itemRevenue;
+          dailyStats[orderDate].units += item.quantity;
+
+          channelStats[channelKey].revenue += itemRevenue;
+          channelStats[channelKey].units += item.quantity;
+
+          if (!productStats[item.productName]) {
+            productStats[item.productName] = { quantity: 0, revenue: 0 };
+          }
+          productStats[item.productName].quantity += item.quantity;
+          productStats[item.productName].revenue += itemRevenue;
         });
       });
+
+      if (compOrders > 0) {
+        companyStats.push({
+          company,
+          ordersCount: compOrders,
+          revenue: compRevenue,
+          units: compUnits,
+        });
+      }
     });
 
-    const dailySeries = Array.from(byDate.entries())
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .slice(-14);
-
-    const maxDaily = Math.max(1, ...dailySeries.map(([, val]) => val));
-
-    const topProducts = Array.from(byProduct.entries())
+    const topProducts = Object.entries(productStats)
       .map(([name, data]) => ({ name, ...data }))
-      .sort((a, b) => b.revenue - a.revenue)
-      .slice(0, 6);
+      .sort((a, b) => b.quantity - a.quantity);
 
-    const topClients = Array.from(byClient.entries())
-      .map(([name, data]) => ({ name, ...data }))
-      .sort((a, b) => b.revenue - a.revenue)
-      .slice(0, 6);
+    const topCompanies = [...companyStats].sort((a, b) => b.revenue - a.revenue);
+    const avgTicket = totalOrders > 0 ? totalRevenue / totalOrders : 0;
+
+    const dailySeries = Object.values(dailyStats).sort((a, b) =>
+      a.date.localeCompare(b.date)
+    );
+
+    const channels = [
+      { key: 'morning', ...channelStats.morning },
+      { key: 'afternoon', ...channelStats.afternoon },
+      { key: 'door', ...channelStats.door },
+    ].filter((c) => c.orders > 0);
 
     return {
       totalRevenue,
       totalOrders,
       totalUnits,
-      ticketAvg: totalOrders > 0 ? totalRevenue / totalOrders : 0,
-      doorRevenue,
-      routeRevenue,
-      dailySeries,
-      maxDaily,
+      avgTicket,
       topProducts,
-      topClients,
+      topCompanies,
+      dailySeries,
+      channels,
     };
-  }, [companies, range]);
+  }, [companies, startDateStr, endDateStr]);
 
-  const formatBRL = (v: number) =>
-    v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const effectiveMetric: ChartMetric =
+    chartMetric === 'revenue' && metrics.totalRevenue === 0 && metrics.totalUnits > 0
+      ? 'units'
+      : chartMetric;
+
+  const maxDailyValue = useMemo(() => {
+    if (metrics.dailySeries.length === 0) return 1;
+    const rawMax = Math.max(
+      ...metrics.dailySeries.map((d) =>
+        effectiveMetric === 'revenue' ? d.revenue : d.units
+      )
+    );
+    return rawMax > 0 ? rawMax : 1;
+  }, [metrics.dailySeries, effectiveMetric]);
+
+  const maxProductQty = useMemo(
+    () => Math.max(1, ...metrics.topProducts.map((p) => p.quantity)),
+    [metrics.topProducts]
+  );
+
+  const maxCompanyRevenue = useMemo(
+    () => Math.max(1, ...metrics.topCompanies.map((c) => c.revenue)),
+    [metrics.topCompanies]
+  );
+
+  const formatShortDate = (dateStr: string) => {
+    const parts = dateStr.split('-');
+    if (parts.length !== 3) return dateStr;
+    return `${parts[2]}/${parts[1]}`;
+  };
+
+  // SVG Bar Chart geometry
+  const chartW = 640;
+  const chartH = 220;
+  const padL = 56;
+  const padR = 16;
+  const padT = 16;
+  const padB = 34;
+  const plotW = chartW - padL - padR;
+  const plotH = chartH - padT - padB;
+
+  const dailyCount = metrics.dailySeries.length;
+  const slotW = dailyCount > 0 ? plotW / dailyCount : plotW;
+  const barW = Math.min(40, Math.max(10, slotW * 0.56));
+  const labelStep = dailyCount > 12 ? Math.ceil(dailyCount / 8) : 1;
+
+  // Donut Chart geometry
+  const donutSize = 156;
+  const donutStroke = 22;
+  const donutRadius = (donutSize - donutStroke) / 2;
+  const donutCircumference = 2 * Math.PI * donutRadius;
+
+  let cumulativeOffset = 0;
+  const donutSegments = metrics.channels.map((ch) => {
+    const share = metrics.totalOrders > 0 ? ch.orders / metrics.totalOrders : 0;
+    const gap = metrics.channels.length > 1 ? 3 : 0;
+    const dashLength = Math.max(0, share * donutCircumference - gap);
+    const dashOffset = -cumulativeOffset;
+    cumulativeOffset += share * donutCircumference;
+    return {
+      ...ch,
+      share,
+      dashLength,
+      dashOffset,
+    };
+  });
+
+  const hoveredDay = hoveredDayIdx !== null ? metrics.dailySeries[hoveredDayIdx] : null;
 
   return (
-    <div className="space-y-5 animate-fade-in">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">
-            Relatórios e Fechamento
-          </h2>
-          <p className="text-sm text-slate-500">
-            Acompanhe desempenho de vendas e gere o fechamento mensal em PDF por cliente.
-          </p>
-        </div>
-
-        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1">
+    <div className="space-y-6 animate-fade-in">
+      {/* Report Mode Tabs */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
+        <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg self-start">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
-            className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
               activeTab === 'overview'
-                ? 'bg-orange-600 text-white'
+                ? 'bg-white text-slate-900 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Visão Geral
+            <ChartBarIcon className="h-4 w-4" />
+            <span>Visão Geral e Gráficos</span>
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('closing')}
-            className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-              activeTab === 'closing'
-                ? 'bg-orange-600 text-white'
+            onClick={() => setActiveTab('monthly-closing')}
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+              activeTab === 'monthly-closing'
+                ? 'bg-white text-slate-900 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Fechamento Mensal (PDF)
+            <DocumentTextIcon className="h-4 w-4" />
+            <span>Fechamento Mensal (PDF)</span>
           </button>
         </div>
+
+        {activeTab === 'overview' && (
+          <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-lg self-start sm:self-auto">
+            {(
+              [
+                { id: '7d', label: 'Últimos 7 dias' },
+                { id: 'month', label: 'Este mês' },
+                { id: '30d', label: 'Últimos 30 dias' },
+                { id: 'all', label: 'Todo período' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setPeriodFilter(opt.id)}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  periodFilter === opt.id
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      {activeTab === 'closing' ? (
+      {activeTab === 'monthly-closing' ? (
         <MonthlyClosingReport
           companies={companies}
           products={products}
@@ -168,205 +303,401 @@ const Reports: React.FC<ReportsProps> = ({
           initialCompanyId={initialCompanyId}
         />
       ) : (
-        <div className="space-y-5">
-          <div className="flex flex-wrap gap-2">
-            {(
-              [
-                { id: '7d', label: 'Últimos 7 dias' },
-                { id: 'month', label: 'Mês Atual' },
-                { id: '30d', label: 'Últimos 30 dias' },
-                { id: 'all', label: 'Todo o Período' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setRange(opt.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                  range === opt.id
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+        <>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Card className="p-4">
-              <p className="text-xs font-medium text-slate-500">Faturamento Confirmado</p>
-              <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1">
-                {formatBRL(analytics.totalRevenue)}
-              </p>
-            </Card>
-            <Card className="p-4">
-              <p className="text-xs font-medium text-slate-500">Pedidos Confirmados</p>
-              <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1">
-                {analytics.totalOrders}
-              </p>
-            </Card>
-            <Card className="p-4">
-              <p className="text-xs font-medium text-slate-500">Ticket Médio</p>
-              <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1">
-                {formatBRL(analytics.ticketAvg)}
-              </p>
-            </Card>
-            <Card className="p-4">
-              <p className="text-xs font-medium text-slate-500">Unidades Entregues</p>
-              <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1">
-                {analytics.totalUnits.toLocaleString('pt-BR')} un
-              </p>
-            </Card>
-          </div>
+      {/* KPI Summary Row */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card className="p-5">
+          <p className="text-xs font-medium text-slate-500">Faturamento Confirmado</p>
+          <p className="text-2xl font-display font-semibold text-slate-900 font-mono tabular-nums mt-1.5">
+            {metrics.totalRevenue.toLocaleString('pt-BR', {
+              style: 'currency',
+              currency: 'BRL',
+            })}
+          </p>
+        </Card>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <Card className="p-5 lg:col-span-2">
-              <h3 className="text-sm font-bold text-slate-900 mb-4">
-                Faturamento Diário (últimos lançamentos)
-              </h3>
-              {analytics.dailySeries.length === 0 ? (
-                <p className="py-12 text-center text-sm text-slate-400">
-                  Sem pedidos confirmados no período selecionado.
-                </p>
-              ) : (
-                <div className="h-52 flex items-end gap-2 pt-4">
-                  {analytics.dailySeries.map(([date, value]) => {
-                    const pct = Math.max(6, Math.round((value / analytics.maxDaily) * 100));
+        <Card className="p-5">
+          <p className="text-xs font-medium text-slate-500">Pedidos Confirmados</p>
+          <p className="text-2xl font-display font-semibold text-slate-900 font-mono tabular-nums mt-1.5">
+            {metrics.totalOrders}
+          </p>
+        </Card>
+
+        <Card className="p-5">
+          <p className="text-xs font-medium text-slate-500">Itens Produzidos</p>
+          <p className="text-2xl font-display font-semibold text-slate-900 font-mono tabular-nums mt-1.5">
+            {metrics.totalUnits}
+          </p>
+        </Card>
+
+        <Card className="p-5">
+          <p className="text-xs font-medium text-slate-500">Ticket Médio</p>
+          <p className="text-2xl font-display font-semibold text-slate-900 font-mono tabular-nums mt-1.5">
+            {metrics.avgTicket.toLocaleString('pt-BR', {
+              style: 'currency',
+              currency: 'BRL',
+            })}
+          </p>
+        </Card>
+      </div>
+
+      {metrics.totalOrders === 0 ? (
+        <div className="text-center py-16 bg-white rounded-xl border border-dashed border-slate-200">
+          <ChartBarIcon className="h-9 w-9 text-slate-300 mx-auto mb-3" />
+          <h3 className="text-sm font-semibold text-slate-900">
+            Sem pedidos confirmados no período
+          </h3>
+          <p className="text-xs text-slate-500 mt-1">
+            Confirme pedidos na fila de Produção ou lance vendas na porta para visualizar os gráficos e indicadores.
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* Charts Row */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Daily Evolution Bar Chart */}
+            <Card className="lg:col-span-8 p-5 flex flex-col">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                <div>
+                  <h3 className="text-sm font-display font-semibold text-slate-900">
+                    Evolução Diária
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {effectiveMetric === 'revenue'
+                      ? 'Faturamento confirmado por data'
+                      : 'Volume de unidades produzidas por data'}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg self-start sm:self-auto">
+                  <button
+                    type="button"
+                    onClick={() => setChartMetric('revenue')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                      effectiveMetric === 'revenue'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Receita (R$)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChartMetric('units')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                      effectiveMetric === 'units'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Unidades
+                  </button>
+                </div>
+              </div>
+
+              <div className="relative flex-1 min-h-[210px]">
+                {hoveredDay && (
+                  <div className="mb-2 px-3 py-1.5 bg-slate-900 text-white rounded-lg text-xs inline-flex flex-wrap items-center gap-3 font-mono tabular-nums">
+                    <span className="font-semibold text-orange-300">
+                      {formatShortDate(hoveredDay.date)}
+                    </span>
+                    <span>
+                      {hoveredDay.revenue.toLocaleString('pt-BR', {
+                        style: 'currency',
+                        currency: 'BRL',
+                      })}
+                    </span>
+                    <span className="text-slate-300">
+                      {hoveredDay.units} un. · {hoveredDay.orders} pedido(s)
+                    </span>
+                  </div>
+                )}
+
+                <svg
+                  viewBox={`0 0 ${chartW} ${chartH}`}
+                  className="w-full h-auto overflow-visible select-none"
+                  role="img"
+                  aria-label="Gráfico de evolução diária de pedidos"
+                >
+                  {/* Horizontal Gridlines & Y Labels */}
+                  {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+                    const y = padT + plotH * (1 - ratio);
+                    const val = maxDailyValue * ratio;
+                    const label =
+                      effectiveMetric === 'revenue'
+                        ? val >= 1000
+                          ? `R$${(val / 1000).toFixed(1)}k`
+                          : `R$${Math.round(val)}`
+                        : `${Math.round(val)}`;
                     return (
-                      <div
-                        key={date}
-                        className="flex-1 flex flex-col items-center gap-1.5 min-w-0 group"
-                        title={`${date.split('-').reverse().join('/')}: ${formatBRL(value)}`}
-                      >
-                        <div className="w-full flex items-end justify-center h-40">
-                          <div
-                            style={{ height: `${pct}%` }}
-                            className="w-full max-w-[32px] rounded-t-md bg-orange-500 group-hover:bg-orange-600 transition-colors"
-                          />
-                        </div>
-                        <span className="text-[10px] font-mono text-slate-500 truncate">
-                          {date.slice(8, 10)}/{date.slice(5, 7)}
-                        </span>
-                      </div>
+                      <g key={ratio}>
+                        <line
+                          x1={padL}
+                          x2={chartW - padR}
+                          y1={y}
+                          y2={y}
+                          stroke={ratio === 0 ? '#cbd5e1' : '#e2e8f0'}
+                          strokeDasharray={ratio === 0 ? undefined : '3 3'}
+                          strokeWidth={1}
+                        />
+                        <text
+                          x={padL - 8}
+                          y={y + 3.5}
+                          textAnchor="end"
+                          className="fill-slate-400 text-[10px] font-mono"
+                        >
+                          {label}
+                        </text>
+                      </g>
                     );
                   })}
-                </div>
-              )}
+
+                  {/* Bars */}
+                  {metrics.dailySeries.map((day, idx) => {
+                    const val = effectiveMetric === 'revenue' ? day.revenue : day.units;
+                    const barHeight = Math.max(2, (val / maxDailyValue) * plotH);
+                    const xCenter = padL + slotW * idx + slotW / 2;
+                    const x = xCenter - barW / 2;
+                    const y = padT + plotH - barHeight;
+                    const isHovered = hoveredDayIdx === idx;
+
+                    return (
+                      <g
+                        key={day.date}
+                        onMouseEnter={() => setHoveredDayIdx(idx)}
+                        onMouseLeave={() => setHoveredDayIdx(null)}
+                        className="cursor-pointer"
+                      >
+                        <rect
+                          x={padL + slotW * idx}
+                          y={padT}
+                          width={slotW}
+                          height={plotH}
+                          fill="transparent"
+                        />
+                        <rect
+                          x={x}
+                          y={y}
+                          width={barW}
+                          height={barHeight}
+                          rx={4}
+                          className="transition-colors duration-150"
+                          fill={isHovered ? '#c2410c' : '#ea580c'}
+                          opacity={hoveredDayIdx !== null && !isHovered ? 0.45 : 1}
+                        />
+                        {(idx % labelStep === 0 || idx === dailyCount - 1) && (
+                          <text
+                            x={xCenter}
+                            y={chartH - 10}
+                            textAnchor="middle"
+                            className="fill-slate-500 text-[10px] font-mono"
+                          >
+                            {formatShortDate(day.date)}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
             </Card>
 
-            <Card className="p-5 space-y-4">
-              <h3 className="text-sm font-bold text-slate-900">
-                Canais de Venda
-              </h3>
-              <div className="space-y-3">
-                <div>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="text-slate-600 font-medium">Rota & Programados</span>
-                    <span className="font-mono font-semibold text-slate-900">
-                      {formatBRL(analytics.routeRevenue)}
-                    </span>
-                  </div>
-                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      className="h-full bg-orange-500"
-                      style={{
-                        width: `${
-                          analytics.totalRevenue > 0
-                            ? Math.round(
-                                (analytics.routeRevenue / analytics.totalRevenue) * 100
-                              )
-                            : 0
-                        }%`,
-                      }}
-                    />
-                  </div>
-                </div>
+            {/* Channel / Shift Breakdown Donut */}
+            <Card className="lg:col-span-4 p-5 flex flex-col justify-between">
+              <div>
+                <h3 className="text-sm font-display font-semibold text-slate-900">
+                  Pedidos por Turno e Canal
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Distribuição dos pedidos confirmados
+                </p>
+              </div>
 
-                <div>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="text-slate-600 font-medium">Venda na Porta</span>
-                    <span className="font-mono font-semibold text-slate-900">
-                      {formatBRL(analytics.doorRevenue)}
+              <div className="my-5 flex items-center justify-center">
+                <div className="relative flex items-center justify-center">
+                  <svg
+                    width={donutSize}
+                    height={donutSize}
+                    viewBox={`0 0 ${donutSize} ${donutSize}`}
+                    className="-rotate-90"
+                    role="img"
+                    aria-label="Distribuição por turno e canal"
+                  >
+                    <circle
+                      cx={donutSize / 2}
+                      cy={donutSize / 2}
+                      r={donutRadius}
+                      fill="none"
+                      stroke="#f1f5f9"
+                      strokeWidth={donutStroke}
+                    />
+                    {donutSegments.map((seg) => {
+                      const isHovered = hoveredChannel === seg.key;
+                      return (
+                        <circle
+                          key={seg.key}
+                          cx={donutSize / 2}
+                          cy={donutSize / 2}
+                          r={donutRadius}
+                          fill="none"
+                          stroke={seg.color}
+                          strokeWidth={isHovered ? donutStroke + 3 : donutStroke}
+                          strokeDasharray={`${seg.dashLength} ${donutCircumference}`}
+                          strokeDashoffset={seg.dashOffset}
+                          strokeLinecap="butt"
+                          opacity={hoveredChannel && !isHovered ? 0.4 : 1}
+                          className="transition-all duration-150 cursor-pointer"
+                          onMouseEnter={() => setHoveredChannel(seg.key)}
+                          onMouseLeave={() => setHoveredChannel(null)}
+                        />
+                      );
+                    })}
+                  </svg>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+                    <span className="text-xl font-display font-bold text-slate-900 font-mono tabular-nums">
+                      {hoveredChannel
+                        ? metrics.channels.find((c) => c.key === hoveredChannel)?.orders
+                        : metrics.totalOrders}
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      {hoveredChannel
+                        ? metrics.channels.find((c) => c.key === hoveredChannel)?.label
+                        : 'Pedidos'}
                     </span>
                   </div>
-                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      className="h-full bg-slate-700"
-                      style={{
-                        width: `${
-                          analytics.totalRevenue > 0
-                            ? Math.round(
-                                (analytics.doorRevenue / analytics.totalRevenue) * 100
-                              )
-                            : 0
-                        }%`,
-                      }}
-                    />
-                  </div>
                 </div>
+              </div>
+
+              <div className="space-y-2 border-t border-slate-100 pt-3">
+                {donutSegments.map((seg) => (
+                  <div
+                    key={seg.key}
+                    onMouseEnter={() => setHoveredChannel(seg.key)}
+                    onMouseLeave={() => setHoveredChannel(null)}
+                    className="flex items-center justify-between text-xs py-1 px-1.5 rounded-md hover:bg-slate-50 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="h-2.5 w-2.5 rounded-xs shrink-0"
+                        style={{ backgroundColor: seg.color }}
+                      />
+                      <span className="font-medium text-slate-700 truncate">
+                        {seg.label}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 font-mono tabular-nums shrink-0">
+                      <span className="text-slate-500">{seg.units} un.</span>
+                      <span className="font-semibold text-slate-900">
+                        {Math.round(seg.share * 100)}%
+                      </span>
+                    </div>
+                  </div>
+                ))}
               </div>
             </Card>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <Card className="p-5">
-              <h3 className="text-sm font-bold text-slate-900 mb-3">
-                Produtos Mais Vendidos
-              </h3>
-              {analytics.topProducts.length === 0 ? (
-                <p className="text-sm text-slate-400 py-4">Sem dados no período.</p>
-              ) : (
-                <div className="divide-y divide-slate-100 text-sm">
-                  {analytics.topProducts.map((p) => (
+          {/* Product & Client Breakdown with Visual Bars */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Top Products */}
+            <Card className="overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-100">
+                <h3 className="text-sm font-display font-semibold text-slate-900">
+                  Desempenho por Produto
+                </h3>
+                <p className="text-xs text-slate-500">Volume produzido e receita acumulada</p>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {metrics.topProducts.map((item) => {
+                  const pct = Math.round((item.quantity / maxProductQty) * 100);
+                  return (
                     <div
-                      key={p.name}
-                      className="py-2.5 flex items-center justify-between gap-3"
+                      key={item.name}
+                      className="px-5 py-3.5 hover:bg-slate-50/60 transition-colors space-y-1.5"
                     >
-                      <div>
-                        <p className="font-medium text-slate-900">{p.name}</p>
-                        <p className="text-xs text-slate-500 font-mono">
-                          {p.units.toLocaleString('pt-BR')} un
-                        </p>
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-sm font-medium text-slate-900 truncate">
+                          {item.name}
+                        </span>
+                        <div className="flex items-center gap-4 shrink-0 font-mono tabular-nums text-xs">
+                          <span className="text-slate-600">{item.quantity} un.</span>
+                          <span className="text-sm font-semibold text-slate-900">
+                            {item.revenue.toLocaleString('pt-BR', {
+                              style: 'currency',
+                              currency: 'BRL',
+                            })}
+                          </span>
+                        </div>
                       </div>
-                      <span className="font-mono font-semibold text-slate-900">
-                        {formatBRL(p.revenue)}
-                      </span>
+                      <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-orange-600 rounded-full transition-all duration-300"
+                          style={{ width: `${Math.max(4, pct)}%` }}
+                        />
+                      </div>
                     </div>
-                  ))}
-                </div>
-              )}
+                  );
+                })}
+              </div>
             </Card>
 
-            <Card className="p-5">
-              <h3 className="text-sm font-bold text-slate-900 mb-3">
-                Principais Clientes
-              </h3>
-              {analytics.topClients.length === 0 ? (
-                <p className="text-sm text-slate-400 py-4">Sem dados no período.</p>
-              ) : (
-                <div className="divide-y divide-slate-100 text-sm">
-                  {analytics.topClients.map((c) => (
+            {/* Top Clients */}
+            <Card className="overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-100">
+                <h3 className="text-sm font-display font-semibold text-slate-900">
+                  Faturamento por Cliente
+                </h3>
+                <p className="text-xs text-slate-500">Participação no faturamento confirmado</p>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {metrics.topCompanies.map((entry) => {
+                  const pct =
+                    metrics.totalRevenue > 0
+                      ? Math.round((entry.revenue / maxCompanyRevenue) * 100)
+                      : Math.round((entry.units / Math.max(1, metrics.totalUnits)) * 100);
+
+                  return (
                     <div
-                      key={c.name}
-                      className="py-2.5 flex items-center justify-between gap-3"
+                      key={entry.company.id}
+                      className="px-5 py-3.5 hover:bg-slate-50/60 transition-colors space-y-1.5"
                     >
-                      <div>
-                        <p className="font-medium text-slate-900">{c.name}</p>
-                        <p className="text-xs text-slate-500">
-                          {c.orders} {c.orders === 1 ? 'pedido' : 'pedidos'}
-                        </p>
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Avatar
+                            src={entry.company.logoUrl}
+                            name={entry.company.name}
+                            size="sm"
+                          />
+                          <span className="text-sm font-medium text-slate-900 truncate">
+                            {entry.company.name}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-4 shrink-0 font-mono tabular-nums text-xs">
+                          <span className="text-slate-600">{entry.ordersCount} ped.</span>
+                          <span className="text-sm font-semibold text-slate-900">
+                            {entry.revenue.toLocaleString('pt-BR', {
+                              style: 'currency',
+                              currency: 'BRL',
+                            })}
+                          </span>
+                        </div>
                       </div>
-                      <span className="font-mono font-semibold text-slate-900">
-                        {formatBRL(c.revenue)}
-                      </span>
+                      <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-slate-900 rounded-full transition-all duration-300"
+                          style={{ width: `${Math.max(4, pct)}%` }}
+                        />
+                      </div>
                     </div>
-                  ))}
-                </div>
-              )}
+                  );
+                })}
+              </div>
             </Card>
           </div>
-        </div>
+        </>
+      )}
+        </>
       )}
     </div>
   );

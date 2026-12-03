@@ -72,17 +72,18 @@ export const formatKilos = (value: number): string =>
 export const buildMonthlyClosingData = (
   company: Company,
   allProducts: Product[],
-  monthStr: string,
+  monthStr: string, // YYYY-MM
   options: MonthlyClosingOptions
 ): MonthlyClosingData => {
   const [yearStr, monthNumStr] = monthStr.split('-');
   const year = Number(yearStr);
-  const month = Number(monthNumStr);
+  const month = Number(monthNumStr); // 1..12
   const daysInMonth = new Date(year, month, 0).getDate();
   const shortYear = String(year).slice(-2);
 
   const period: MonthlyClosingPeriod = options.period || 'all';
 
+  // Filter orders for this company, month, and optional shift
   const monthOrders = company.orders.filter((order) => {
     const d = order.date.split('T')[0];
     if (!d.startsWith(`${monthStr}-`)) return false;
@@ -96,6 +97,7 @@ export const buildMonthlyClosingData = (
     return order.status === 'confirmed';
   });
 
+  // Collect columns: contracted products + products ordered in this month
   const columnNamesSet = new Set<string>();
 
   company.productSettings?.forEach((setting) => {
@@ -113,6 +115,7 @@ export const buildMonthlyClosingData = (
 
   const columnNames = Array.from(columnNamesSet);
 
+  // Build day rows 1..daysInMonth
   const days: MonthlyClosingDayRow[] = [];
   const qtyByDate: Record<string, Record<string, number>> = {};
 
@@ -143,6 +146,7 @@ export const buildMonthlyClosingData = (
     });
   }
 
+  // Build summaries per column
   const columns: MonthlyClosingColumnSummary[] = columnNames.map((productName) => {
     const prod = allProducts.find((p) => p.name === productName);
     const setting = prod
@@ -156,6 +160,7 @@ export const buildMonthlyClosingData = (
       override?.pricingBasis ?? (priceUnit === 'KG' ? 'kg' : 'unit');
     const gramsPerUnit = override?.gramsPerUnit ?? getProductGramsPerUnit(prod);
 
+    // Fallback price from month order items if productSettings has 0
     let fallbackItemPrice = 0;
     for (const ord of monthOrders) {
       const found = ord.items.find(
@@ -204,240 +209,290 @@ export const buildMonthlyClosingData = (
   };
 };
 
-const drawClosingPage = (
+const drawMonthlyClosingPage = (
   doc: jsPDF,
   data: MonthlyClosingData,
   settings: SystemSettings
 ) => {
-  const pageW = doc.internal.pageSize.getWidth();
-  const margin = 12;
-  const tableW = pageW - margin * 2;
-  const numCols = data.columns.length;
-  const dateColW = 24;
-  const obsColW = 28;
-  const prodAreaW = tableW - dateColW - obsColW;
-  const prodColW = numCols > 0 ? prodAreaW / numCols : prodAreaW;
+  const pageW = 210;
+  const marginX = 10;
+  const contentW = pageW - marginX * 2; // 190mm
+  const startY = 10;
 
-  const colXs: number[] = [margin];
-  for (let i = 0; i < numCols; i++) {
-    colXs.push(margin + dateColW + i * prodColW);
-  }
-  colXs.push(margin + dateColW + prodAreaW);
-
-  const cellText = (
-    text: string,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    opts?: { bold?: boolean; size?: number; color?: [number, number, number] }
-  ) => {
-    const size = opts?.size ?? 8;
-    doc.setFont('helvetica', opts?.bold ? 'bold' : 'normal');
-    doc.setFontSize(size);
-    const rgb = opts?.color ?? [0, 0, 0];
-    doc.setTextColor(rgb[0], rgb[1], rgb[2]);
-    doc.text(text, x + w / 2, y + h / 2 + size * 0.12, {
-      align: 'center',
-      maxWidth: w - 2,
-    });
-  };
-
-  let y = 14;
-  doc.setDrawColor(0, 0, 0);
-  doc.setLineWidth(0.25);
-
-  const issuerTitle =
+  const issuerName =
     settings.companyName && settings.companyName !== 'Engenho do Pão'
       ? settings.companyName.toUpperCase()
       : 'PADARIA ENGENHO DO PÃO LTDA';
 
-  // Row 1: Bakery title
-  doc.rect(margin, y, tableW, 8);
-  cellText(issuerTitle, margin, y, tableW, 8, {
-    bold: true,
-    size: 11,
-    color: [220, 38, 38],
-  });
-  y += 8;
+  const cols = data.columns;
+  const dateColW = 24;
+  const obsColW = 24;
+  const prodAreaW = contentW - dateColW - obsColW;
+  const prodColW = cols.length > 0 ? prodAreaW / cols.length : prodAreaW;
 
-  // Row 2: Cliente + Turno
-  doc.rect(margin, y, dateColW, 7);
-  cellText('Cliente:', margin, y, dateColW, 7, { bold: true, size: 8.5 });
-  doc.rect(margin + dateColW, y, prodAreaW, 7);
-  cellText(data.company.name.toUpperCase(), margin + dateColW, y, prodAreaW, 7, {
-    bold: true,
-    size: 9.5,
-  });
-  doc.rect(margin + dateColW + prodAreaW, y, obsColW, 7);
-  const shiftLabel =
-    data.period === 'morning' ? 'MANHÃ' : data.period === 'afternoon' ? 'TARDE' : '';
-  if (shiftLabel) {
-    cellText(shiftLabel, margin + dateColW + prodAreaW, y, obsColW, 7, {
-      bold: true,
-      size: 8,
+  const colXs: number[] = [marginX];
+  if (cols.length > 0) {
+    cols.forEach((_, idx) => {
+      colXs.push(marginX + dateColW + idx * prodColW);
     });
+  } else {
+    colXs.push(marginX + dateColW);
   }
-  y += 7;
+  const obsX = marginX + dateColW + prodAreaW;
 
-  // Row 3: Spacer
-  doc.rect(margin, y, tableW, 4);
-  y += 4;
+  const prodFontSize = cols.length > 6 ? 7 : cols.length > 4 ? 8 : 9;
 
-  // Row 4: CPF / CNPJ
-  doc.rect(margin, y, dateColW, 6.5);
-  cellText(data.company.type === 'PF' ? 'CPF:' : 'CNPJ:', margin, y, dateColW, 6.5, {
-    size: 8,
-  });
-  doc.rect(margin + dateColW, y, prodAreaW, 6.5);
-  cellText(
-    data.company.type === 'PF'
-      ? data.company.cpf || '—'
-      : data.company.cnpj || '—',
-    margin + dateColW,
-    y,
-    prodAreaW,
-    6.5,
-    { size: 8.5 }
-  );
-  doc.rect(margin + dateColW + prodAreaW, y, obsColW, 6.5);
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.25);
+
+  let y = startY;
+  const headerRowH = 5.6;
+
+  // Row 1: Bakery Header (Red Bold)
+  doc.rect(marginX, y, contentW, 6.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(210, 0, 0);
+  doc.text(issuerName, pageW / 2, y + 4.6, { align: 'center' });
   y += 6.5;
 
-  // Row 5: Column headers
-  const headerH = 7;
-  doc.rect(margin, y, dateColW, headerH);
-  cellText('DATAS', margin, y, dateColW, headerH, { size: 7.5 });
-  data.columns.forEach((col, i) => {
-    const cx = margin + dateColW + i * prodColW;
-    doc.rect(cx, y, prodColW, headerH);
-    cellText(col.productName.toUpperCase(), cx, y, prodColW, headerH, { size: 7 });
+  // Row 2: Cliente
+  doc.setTextColor(0, 0, 0);
+  doc.rect(marginX, y, dateColW, headerRowH);
+  doc.rect(marginX + dateColW, y, prodAreaW, headerRowH);
+  doc.rect(obsX, y, obsColW, headerRowH);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.text('Cliente:', marginX + dateColW / 2, y + 4, { align: 'center' });
+  doc.text(data.company.name.toUpperCase(), marginX + dateColW + prodAreaW / 2, y + 4, {
+    align: 'center',
   });
-  doc.rect(margin + dateColW + prodAreaW, y, obsColW, headerH);
-  cellText('OBS', margin + dateColW + prodAreaW, y, obsColW, headerH, { size: 7.5 });
-  y += headerH;
+  if (data.period !== 'all') {
+    doc.setFontSize(8.5);
+    doc.text(
+      data.period === 'morning' ? 'MANHÃ' : 'TARDE',
+      obsX + obsColW / 2,
+      y + 4,
+      { align: 'center' }
+    );
+  }
+  y += headerRowH;
 
-  // Days
-  const rowH = 5.4;
-  data.days.forEach((row) => {
-    doc.rect(margin, y, dateColW, rowH);
-    cellText(row.dateDisplay, margin, y, dateColW, rowH, { bold: true, size: 7.5 });
+  // Row 3: Spacer
+  doc.rect(marginX, y, contentW, 4);
+  y += 4;
 
-    data.columns.forEach((col, i) => {
-      const cx = margin + dateColW + i * prodColW;
-      doc.rect(cx, y, prodColW, rowH);
-      const qty = row.quantities[col.productName] || 0;
-      if (qty > 0) {
-        cellText(String(qty), cx, y, prodColW, rowH, { size: 7.5 });
-      }
+  // Row 4: CNPJ / CPF
+  const docLabel = data.company.type === 'PF' ? 'CPF:' : 'CNPJ:';
+  const docVal =
+    data.company.type === 'PF'
+      ? data.company.cpf || '—'
+      : data.company.cnpj || '—';
+  doc.rect(marginX, y, dateColW, headerRowH);
+  doc.rect(marginX + dateColW, y, prodAreaW, headerRowH);
+  doc.rect(obsX, y, obsColW, headerRowH);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.text(docLabel, marginX + dateColW / 2, y + 4, { align: 'center' });
+  doc.text(docVal, marginX + dateColW + prodAreaW / 2, y + 4, { align: 'center' });
+  y += headerRowH;
+
+  // Table Column Headers
+  const thH = 6.2;
+  doc.setLineWidth(0.35);
+  doc.rect(marginX, y, dateColW, thH);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.text('DATAS', marginX + dateColW / 2, y + 4.4, { align: 'center' });
+
+  if (cols.length > 0) {
+    cols.forEach((col, idx) => {
+      const cx = marginX + dateColW + idx * prodColW;
+      doc.rect(cx, y, prodColW, thH);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(prodFontSize);
+      const truncated =
+        col.productName.length > 18 && cols.length > 4
+          ? col.productName.slice(0, 17) + '…'
+          : col.productName;
+      doc.text(truncated, cx + prodColW / 2, y + 4.3, { align: 'center' });
     });
+  } else {
+    doc.rect(marginX + dateColW, y, prodAreaW, thH);
+    doc.setFontSize(8.5);
+    doc.text('PRODUTOS', marginX + dateColW + prodAreaW / 2, y + 4.3, {
+      align: 'center',
+    });
+  }
 
-    doc.rect(margin + dateColW + prodAreaW, y, obsColW, rowH);
-    if (row.obs) {
-      cellText(row.obs, margin + dateColW + prodAreaW, y, obsColW, rowH, {
-        bold: true,
-        size: 7,
+  doc.rect(obsX, y, obsColW, thH);
+  doc.setFontSize(9.5);
+  doc.text('OBS', obsX + obsColW / 2, y + 4.4, { align: 'center' });
+  y += thH;
+
+  // Day rows
+  const dayRowH = 5.2;
+  doc.setLineWidth(0.2);
+
+  data.days.forEach((row) => {
+    doc.rect(marginX, y, dateColW, dayRowH);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.text(row.dateDisplay, marginX + dateColW / 2, y + 3.8, { align: 'center' });
+
+    if (cols.length > 0) {
+      cols.forEach((col, idx) => {
+        const cx = marginX + dateColW + idx * prodColW;
+        doc.rect(cx, y, prodColW, dayRowH);
+        const qty = row.quantities[col.productName] || 0;
+        if (qty > 0) {
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(9);
+          doc.text(String(qty), cx + prodColW / 2, y + 3.8, { align: 'center' });
+        }
       });
+    } else {
+      doc.rect(marginX + dateColW, y, prodAreaW, dayRowH);
     }
-    y += rowH;
+
+    doc.rect(obsX, y, obsColW, dayRowH);
+    if (row.obs) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.text(row.obs, obsX + obsColW / 2, y + 3.8, { align: 'center' });
+    }
+    y += dayRowH;
   });
 
-  // SOMA
-  const sumH = 6;
-  doc.rect(margin, y, dateColW, sumH);
-  cellText('SOMA', margin, y, dateColW, sumH, { bold: true, size: 8 });
-  data.columns.forEach((col, i) => {
-    const cx = margin + dateColW + i * prodColW;
-    doc.rect(cx, y, prodColW, sumH);
-    cellText(String(col.totalUnits), cx, y, prodColW, sumH, { bold: true, size: 8 });
+  // Spacer line before totals
+  y += 2;
+
+  const footH = 5.6;
+  doc.setLineWidth(0.25);
+
+  // SOMA row
+  doc.rect(marginX, y, dateColW, footH);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text('SOMA', marginX + dateColW / 2, y + 4, { align: 'center' });
+  cols.forEach((col, idx) => {
+    const cx = marginX + dateColW + idx * prodColW;
+    doc.rect(cx, y, prodColW, footH);
+    doc.text(String(col.totalUnits), cx + prodColW / 2, y + 4, { align: 'center' });
   });
-  doc.rect(margin + dateColW + prodAreaW, y, obsColW, sumH);
-  y += sumH;
+  if (cols.length === 0) doc.rect(marginX + dateColW, y, prodAreaW, footH);
+  doc.rect(obsX, y, obsColW, footH);
+  y += footH;
 
-  // kilos / unidades row
-  const hasKg = data.columns.some((c) => c.pricingBasis === 'kg');
-  const hasUnit = data.columns.some((c) => c.pricingBasis === 'unit');
-  const basisLabel = hasKg && hasUnit ? 'unid. / kilos' : hasUnit ? 'unidades' : 'kilos';
+  // kilos / unidades row (driven by pricingBasis of each column)
+  const hasKgCol = cols.some((c) => c.pricingBasis === 'kg');
+  const hasUnitCol = cols.some((c) => c.pricingBasis === 'unit');
+  const basisRowLabel =
+    hasKgCol && hasUnitCol ? 'unid. / kilos' : hasUnitCol ? 'unidades' : 'kilos';
+  const footFontSize = cols.length > 5 ? 7 : cols.length > 4 ? 7.5 : 8.5;
 
-  doc.rect(margin, y, dateColW, sumH);
-  cellText(basisLabel, margin, y, dateColW, sumH, { size: 7.5 });
-  data.columns.forEach((col, i) => {
-    const cx = margin + dateColW + i * prodColW;
-    doc.rect(cx, y, prodColW, sumH);
-    const valStr =
+  doc.rect(marginX, y, dateColW, footH);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(hasKgCol && hasUnitCol ? 7.5 : 9);
+  doc.text(basisRowLabel, marginX + dateColW / 2, y + 4, { align: 'center' });
+  cols.forEach((col, idx) => {
+    const cx = marginX + dateColW + idx * prodColW;
+    doc.rect(cx, y, prodColW, footH);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(footFontSize);
+    const cellText =
       col.pricingBasis === 'kg'
-        ? hasUnit
+        ? hasUnitCol
           ? `${formatKilos(col.totalKilos)} kg`
           : formatKilos(col.totalKilos)
         : `${col.totalUnits} un`;
-    cellText(valStr, cx, y, prodColW, sumH, { size: 7.5 });
+    doc.text(cellText, cx + prodColW / 2, y + 4, { align: 'center' });
   });
-  doc.rect(margin + dateColW + prodAreaW, y, obsColW, sumH);
-  y += sumH;
+  if (cols.length === 0) doc.rect(marginX + dateColW, y, prodAreaW, footH);
+  doc.rect(obsX, y, obsColW, footH);
+  y += footH;
 
-  // PREÇOS
-  doc.rect(margin, y, dateColW, sumH);
-  cellText('PREÇOS', margin, y, dateColW, sumH, { bold: true, size: 8 });
-  data.columns.forEach((col, i) => {
-    const cx = margin + dateColW + i * prodColW;
-    doc.rect(cx, y, prodColW, sumH);
-    cellText(
-      `${formatBRL(col.price)}/${col.pricingBasis === 'kg' ? 'kg' : 'un'}`,
-      cx,
-      y,
-      prodColW,
-      sumH,
-      { bold: true, size: 7.5 }
-    );
-  });
-  doc.rect(margin + dateColW + prodAreaW, y, obsColW, sumH);
-  y += sumH;
-
-  // Subtotals
-  data.columns.forEach((col, i) => {
-    const cx = margin + dateColW + i * prodColW;
-    doc.rect(cx, y, prodColW, sumH);
-    cellText(formatBRLZeroDash(col.subtotal), cx, y, prodColW, sumH, {
-      bold: true,
-      size: 7.5,
+  // PREÇOS row
+  doc.rect(marginX, y, dateColW, footH);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text('PREÇOS', marginX + dateColW / 2, y + 4, { align: 'center' });
+  cols.forEach((col, idx) => {
+    const cx = marginX + dateColW + idx * prodColW;
+    doc.rect(cx, y, prodColW, footH);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(footFontSize);
+    const unitSuffix = col.pricingBasis === 'kg' ? '/kg' : '/un';
+    doc.text(`${formatBRL(col.price)}${unitSuffix}`, cx + prodColW / 2, y + 4, {
+      align: 'center',
     });
   });
-  doc.rect(margin + dateColW + prodAreaW, y, obsColW, sumH);
-  cellText(formatBRLZeroDash(0), margin + dateColW + prodAreaW, y, obsColW, sumH, {
-    bold: true,
-    size: 7.5,
-  });
-  y += sumH + 3.5;
+  if (cols.length === 0) doc.rect(marginX + dateColW, y, prodAreaW, footH);
+  doc.rect(obsX, y, obsColW, footH);
+  y += footH;
 
-  // TOTAL GERAL | VENC.
-  const totalH = 7.5;
-  const labelW = numCols >= 2 ? dateColW + prodColW : dateColW;
-  const valW = numCols >= 2 ? prodColW : prodAreaW;
-  const vencW = tableW - labelW - valW;
+  // Subtotals row (R$ per product)
+  cols.forEach((col, idx) => {
+    const cx = marginX + dateColW + idx * prodColW;
+    doc.rect(cx, y, prodColW, footH);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.text(formatBRLZeroDash(col.subtotal), cx + prodColW / 2, y + 4, {
+      align: 'center',
+    });
+  });
+  if (cols.length === 0) doc.rect(marginX + dateColW, y, prodAreaW, footH);
+  doc.rect(obsX, y, obsColW, footH);
+  y += footH + 4;
 
-  doc.rect(margin, y, labelW, totalH);
-  cellText('TOTAL GERAL', margin, y, labelW, totalH, { bold: true, size: 8.5 });
-  doc.rect(margin + labelW, y, valW, totalH);
-  cellText(formatBRL(data.grandTotal), margin + labelW, y, valW, totalH, {
-    bold: true,
-    size: 8.5,
+  // TOTAL GERAL | value | VENC.
+  doc.setLineWidth(0.35);
+  const useGridFooter =
+    cols.length >= 2 && contentW - (dateColW + prodColW * 2) >= 40;
+  const labelW = useGridFooter ? dateColW + prodColW : contentW * 0.42;
+  const valW = useGridFooter ? prodColW : contentW * 0.25;
+  const vencW = contentW - labelW - valW;
+
+  doc.rect(marginX, y, labelW, 6.4);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.text('TOTAL GERAL', marginX + labelW / 2, y + 4.4, { align: 'center' });
+
+  doc.rect(marginX + labelW, y, valW, 6.4);
+  doc.text(formatBRL(data.grandTotal), marginX + labelW + valW / 2, y + 4.4, {
+    align: 'center',
   });
-  doc.rect(margin + labelW + valW, y, vencW, totalH);
-  cellText(`VENC.: ${data.dueText.toUpperCase() || 'C/APRES.'}`, margin + labelW + valW, y, vencW, totalH, {
-    bold: true,
-    size: 8.5,
-  });
+
+  doc.rect(marginX + labelW + valW, y, vencW, 6.4);
+  doc.setFontSize(9);
+  doc.text(
+    `VENC.: ${data.dueText.toUpperCase()}`,
+    marginX + labelW + valW + vencW / 2,
+    y + 4.4,
+    { align: 'center' }
+  );
 };
 
 export const downloadMonthlyClosingPdf = (
   data: MonthlyClosingData,
   settings: SystemSettings
-) => {
+): void => {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  drawClosingPage(doc, data, settings);
-  const safeName = data.company.name.replace(/[^a-zA-Z0-9_-]+/g, '_');
-  const shiftSuffix =
-    data.period === 'morning' ? '_Manha' : data.period === 'afternoon' ? '_Tarde' : '';
-  doc.save(`Fechamento_${safeName}_${data.monthStr}${shiftSuffix}.pdf`);
+  drawMonthlyClosingPage(doc, data, settings);
+
+  const safeName = data.company.name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_|_$/g, '');
+  const [y, m] = data.monthStr.split('-');
+  const periodSuffix =
+    data.period === 'morning'
+      ? '_Manha'
+      : data.period === 'afternoon'
+        ? '_Tarde'
+        : '';
+  doc.save(`Fechamento_${safeName}${periodSuffix}_${m}_${y}.pdf`);
 };
 
 export const downloadBatchMonthlyClosingPdf = (
@@ -445,14 +500,15 @@ export const downloadBatchMonthlyClosingPdf = (
   settings: SystemSettings,
   monthStr: string,
   period: MonthlyClosingPeriod = 'all'
-) => {
+): void => {
   if (reports.length === 0) return;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  reports.forEach((rep, idx) => {
-    if (idx > 0) doc.addPage();
-    drawClosingPage(doc, rep, settings);
+  reports.forEach((report, idx) => {
+    if (idx > 0) doc.addPage('a4', 'portrait');
+    drawMonthlyClosingPage(doc, report, settings);
   });
-  const shiftSuffix =
+  const [y, m] = monthStr.split('-');
+  const periodSuffix =
     period === 'morning' ? '_Manha' : period === 'afternoon' ? '_Tarde' : '';
-  doc.save(`Fechamento_Todos_Clientes_${monthStr}${shiftSuffix}.pdf`);
+  doc.save(`Fechamento_Mensal_Clientes${periodSuffix}_${m}_${y}.pdf`);
 };

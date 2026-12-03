@@ -1,36 +1,39 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 
 interface AvatarProps {
   src?: string;
   name: string;
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'sm' | 'md' | 'lg';
   className?: string;
 }
 
 const sizeMap = {
-  sm: 'h-8 w-8 text-xs',
-  md: 'h-10 w-10 text-sm',
-  lg: 'h-12 w-12 text-base',
-  xl: 'h-14 w-14 text-lg',
+  sm: 'h-8 w-8 text-xs rounded-lg',
+  md: 'h-10 w-10 text-sm rounded-lg',
+  lg: 'h-12 w-12 text-base rounded-xl',
 };
 
 const Avatar: React.FC<AvatarProps> = ({ src, name, size = 'md', className = '' }) => {
   const [failed, setFailed] = useState(false);
 
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
   const initials = (name || 'EP')
     .trim()
     .split(/\s+/)
     .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() || '')
+    .map((part) => part[0]?.toUpperCase() || '')
     .join('');
 
-  const cleanSrc =
-    src && !src.includes('picsum.photos') && !failed ? src : '';
+  // Fallback for missing or legacy external placeholder URLs
+  const isUnreliableExternal = !src || src.includes('picsum.photos');
 
-  if (!cleanSrc) {
+  if (failed || isUnreliableExternal) {
     return (
       <div
-        className={`${sizeMap[size]} rounded-lg bg-orange-50 border border-orange-200/80 text-orange-700 font-display font-semibold flex items-center justify-center shrink-0 select-none ${className}`}
+        className={`${sizeMap[size]} bg-orange-50 border border-orange-200/70 text-orange-700 font-display font-semibold flex items-center justify-center flex-shrink-0 select-none ${className}`}
         aria-label={name}
       >
         {initials || 'EP'}
@@ -39,13 +42,17 @@ const Avatar: React.FC<AvatarProps> = ({ src, name, size = 'md', className = '' 
   }
 
   return (
-    <img
-      src={cleanSrc}
-      alt={name}
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-      className={`${sizeMap[size]} rounded-lg object-cover border border-slate-200 bg-white shrink-0 ${className}`}
-    />
+    <div
+      className={`${sizeMap[size]} bg-slate-100 border border-slate-200/80 overflow-hidden flex-shrink-0 ${className}`}
+    >
+      <img
+        src={src}
+        alt={name}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className="h-full w-full object-cover"
+      />
+    </div>
   );
 };
 

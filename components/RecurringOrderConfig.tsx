@@ -1,267 +1,386 @@
 import React, { useState, useEffect } from 'react';
-import { Company, Product, RecurringOrderConfig, RecurrenceType } from '../types';
+import { RecurringOrderConfig, Product, RecurrenceType } from '../types';
+import Card from './common/Card';
 import Button from './common/Button';
-import { PlusIcon, TrashIcon, SunIcon, MoonIcon, CheckIcon } from './Icons';
+import {
+  TrashIcon,
+  PlusIcon,
+  CalendarDaysIcon,
+  SunIcon,
+  MoonIcon,
+  ExclamationCircleIcon,
+} from './Icons';
 
 interface RecurringOrderConfigProps {
-  company: Company;
-  products: Product[];
-  onSave: (recurringOrders: RecurringOrderConfig[]) => void;
+  recurringOrders?: RecurringOrderConfig[];
+  companyName: string;
+  availableProducts: Product[];
+  onUpdate: (newOrders: RecurringOrderConfig[]) => void;
 }
 
-const WEEK_DAYS = [
-  { value: 0, label: 'Dom' },
-  { value: 1, label: 'Seg' },
-  { value: 2, label: 'Ter' },
-  { value: 3, label: 'Qua' },
-  { value: 4, label: 'Qui' },
-  { value: 5, label: 'Sex' },
-  { value: 6, label: 'Sáb' },
-];
-
-const RecurringOrderConfigPanel: React.FC<RecurringOrderConfigProps> = ({
-  company,
-  products,
-  onSave,
+const RecurringOrderConfigComponent: React.FC<RecurringOrderConfigProps> = ({
+  recurringOrders,
+  companyName,
+  availableProducts,
+  onUpdate,
 }) => {
-  const [configs, setConfigs] = useState<RecurringOrderConfig[]>(
-    company.recurringOrders || []
-  );
-  const [savedFeedback, setSavedFeedback] = useState(false);
-
-  useEffect(() => {
-    setConfigs(company.recurringOrders || []);
-  }, [company.id, company.recurringOrders]);
-
-  const availableProducts = products.filter((p) => {
-    const setting = company.productSettings?.find((s) => s.productId === p.id);
-    if (!company.productSettings || company.productSettings.length === 0) return true;
-    return setting?.buys && (setting?.price || 0) > 0;
+  const [morningConfig, setMorningConfig] = useState<RecurringOrderConfig>({
+    period: 'morning',
+    items: [],
+    recurrence: { type: 'daily', daysOfWeek: [0, 1, 2, 3, 4, 5, 6] },
   });
 
-  const getShiftConfig = (period: 'morning' | 'afternoon'): RecurringOrderConfig => {
-    return (
-      configs.find((c) => c.period === period) || {
-        period,
+  const [afternoonConfig, setAfternoonConfig] = useState<RecurringOrderConfig>({
+    period: 'afternoon',
+    items: [],
+    recurrence: { type: 'daily', daysOfWeek: [0, 1, 2, 3, 4, 5, 6] },
+  });
+
+  const [hasChanges, setHasChanges] = useState(false);
+
+  useEffect(() => {
+    const morning = recurringOrders?.find((o) => o.period === 'morning');
+    const afternoon = recurringOrders?.find((o) => o.period === 'afternoon');
+
+    if (morning) setMorningConfig(morning);
+    else
+      setMorningConfig({
+        period: 'morning',
         items: [],
-        recurrence: { type: 'daily', daysOfWeek: [1, 2, 3, 4, 5] },
-      }
-    );
+        recurrence: { type: 'daily', daysOfWeek: [0, 1, 2, 3, 4, 5, 6] },
+      });
+
+    if (afternoon) setAfternoonConfig(afternoon);
+    else
+      setAfternoonConfig({
+        period: 'afternoon',
+        items: [],
+        recurrence: { type: 'daily', daysOfWeek: [0, 1, 2, 3, 4, 5, 6] },
+      });
+
+    setHasChanges(false);
+  }, [recurringOrders]);
+
+  const handleAddItem = (period: 'morning' | 'afternoon') => {
+    if (period === 'morning') {
+      setMorningConfig((prev) => ({
+        ...prev,
+        items: [...prev.items, { productName: '', quantity: 1 }],
+      }));
+    } else {
+      setAfternoonConfig((prev) => ({
+        ...prev,
+        items: [...prev.items, { productName: '', quantity: 1 }],
+      }));
+    }
+    setHasChanges(true);
   };
 
-  const updateShiftConfig = (
+  const handleRemoveItem = (period: 'morning' | 'afternoon', index: number) => {
+    if (period === 'morning') {
+      setMorningConfig((prev) => ({
+        ...prev,
+        items: prev.items.filter((_, i) => i !== index),
+      }));
+    } else {
+      setAfternoonConfig((prev) => ({
+        ...prev,
+        items: prev.items.filter((_, i) => i !== index),
+      }));
+    }
+    setHasChanges(true);
+  };
+
+  const handleItemChange = (
     period: 'morning' | 'afternoon',
-    updater: (prev: RecurringOrderConfig) => RecurringOrderConfig
+    index: number,
+    field: 'productName' | 'quantity',
+    value: string | number
   ) => {
-    setConfigs((prev) => {
-      const existing = prev.find((c) => c.period === period) || {
-        period,
+    const updateFn = (prev: RecurringOrderConfig) => {
+      const newItems = prev.items.map((item, i) => {
+        if (i === index) {
+          if (field === 'quantity') {
+            const val = Number(value);
+            return { ...item, quantity: isNaN(val) || val < 1 ? 1 : val };
+          }
+          return { ...item, productName: value as string };
+        }
+        return item;
+      });
+      return { ...prev, items: newItems };
+    };
+
+    if (period === 'morning') setMorningConfig(updateFn);
+    else setAfternoonConfig(updateFn);
+    setHasChanges(true);
+  };
+
+  const handleRecurrenceTypeChange = (
+    period: 'morning' | 'afternoon',
+    type: RecurrenceType
+  ) => {
+    const updateFn = (prev: RecurringOrderConfig) => {
+      let days = prev.recurrence.daysOfWeek || [0, 1, 2, 3, 4, 5, 6];
+      if (type === 'daily') days = [0, 1, 2, 3, 4, 5, 6];
+      else if (type === 'weekdays') days = [1, 2, 3, 4, 5];
+      return { ...prev, recurrence: { ...prev.recurrence, type, daysOfWeek: days } };
+    };
+
+    if (period === 'morning') setMorningConfig(updateFn);
+    else setAfternoonConfig(updateFn);
+    setHasChanges(true);
+  };
+
+  const toggleDay = (period: 'morning' | 'afternoon', day: number) => {
+    const updateFn = (prev: RecurringOrderConfig) => {
+      if (prev.recurrence.type !== 'custom') return prev;
+      const currentDays = prev.recurrence.daysOfWeek || [];
+      const newDays = currentDays.includes(day)
+        ? currentDays.filter((d) => d !== day)
+        : [...currentDays, day].sort();
+      return { ...prev, recurrence: { ...prev.recurrence, daysOfWeek: newDays } };
+    };
+
+    if (period === 'morning') setMorningConfig(updateFn);
+    else setAfternoonConfig(updateFn);
+    setHasChanges(true);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const finalOrders: RecurringOrderConfig[] = [];
+
+    const validMorningItems = morningConfig.items.filter((it) => it.productName !== '');
+    if (validMorningItems.length > 0) {
+      finalOrders.push({ ...morningConfig, items: validMorningItems });
+    }
+
+    const validAfternoonItems = afternoonConfig.items.filter((it) => it.productName !== '');
+    if (validAfternoonItems.length > 0) {
+      finalOrders.push({ ...afternoonConfig, items: validAfternoonItems });
+    }
+
+    onUpdate(finalOrders);
+    setHasChanges(false);
+  };
+
+  const handleCancel = () => {
+    const morning = recurringOrders?.find((o) => o.period === 'morning');
+    const afternoon = recurringOrders?.find((o) => o.period === 'afternoon');
+
+    if (morning) setMorningConfig(morning);
+    else
+      setMorningConfig({
+        period: 'morning',
         items: [],
-        recurrence: { type: 'daily' as RecurrenceType, daysOfWeek: [1, 2, 3, 4, 5] },
-      };
-      const updated = updater(existing);
-      const others = prev.filter((c) => c.period !== period);
-      return [...others, updated];
-    });
+        recurrence: { type: 'daily', daysOfWeek: [0, 1, 2, 3, 4, 5, 6] },
+      });
+
+    if (afternoon) setAfternoonConfig(afternoon);
+    else
+      setAfternoonConfig({
+        period: 'afternoon',
+        items: [],
+        recurrence: { type: 'daily', daysOfWeek: [0, 1, 2, 3, 4, 5, 6] },
+      });
+
+    setHasChanges(false);
   };
 
-  const handleSave = () => {
-    const cleaned = configs.filter((c) => c.items.length > 0);
-    onSave(cleaned);
-    setSavedFeedback(true);
-    setTimeout(() => setSavedFeedback(false), 2200);
-  };
+  const daysLabels = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
+  const fullDaysLabels = [
+    'Domingo',
+    'Segunda',
+    'Terça',
+    'Quarta',
+    'Quinta',
+    'Sexta',
+    'Sábado',
+  ];
 
-  const renderShiftSection = (period: 'morning' | 'afternoon') => {
-    const config = getShiftConfig(period);
+  const renderPeriodConfig = (period: 'morning' | 'afternoon') => {
+    const config = period === 'morning' ? morningConfig : afternoonConfig;
     const isMorning = period === 'morning';
+    const Icon = isMorning ? SunIcon : MoonIcon;
 
     return (
-      <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
-        <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            {isMorning ? (
-              <SunIcon className="h-5 w-5 text-amber-500" />
-            ) : (
-              <MoonIcon className="h-5 w-5 text-indigo-500" />
-            )}
-            <div>
-              <h4 className="text-sm font-bold text-slate-900">
-                {isMorning ? 'Turno da Manhã' : 'Turno da Tarde'}
-              </h4>
-              <p className="text-xs text-slate-500">
-                Itens e frequência programados automaticamente na fila
-              </p>
-            </div>
-          </div>
-
-          <select
-            value={config.recurrence.type}
-            onChange={(e) => {
-              const type = e.target.value as RecurrenceType;
-              updateShiftConfig(period, (prev) => ({
-                ...prev,
-                recurrence: {
-                  ...prev.recurrence,
-                  type,
-                  daysOfWeek:
-                    type === 'custom'
-                      ? prev.recurrence.daysOfWeek || [1, 2, 3, 4, 5]
-                      : undefined,
-                },
-              }));
-            }}
-            className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 outline-none focus:border-orange-500 cursor-pointer"
+      <div className="bg-slate-50/70 p-5 rounded-xl border border-slate-200/80 space-y-5">
+        <div className="flex items-center gap-2.5 pb-3 border-b border-slate-200/70">
+          <div
+            className={`p-2 rounded-lg ${
+              isMorning ? 'bg-amber-50 text-amber-600' : 'bg-indigo-50 text-indigo-600'
+            }`}
           >
-            <option value="daily">Todos os dias</option>
-            <option value="weekdays">Segunda a Sexta</option>
-            <option value="custom">Dias específicos</option>
-          </select>
+            <Icon className="h-4 w-4" />
+          </div>
+          <div>
+            <h4 className="text-sm font-display font-semibold text-slate-900">
+              {isMorning ? 'Turno da Manhã' : 'Turno da Tarde'}
+            </h4>
+            <p className="text-xs text-slate-500">
+              {config.items.length} item(ns) configurado(s)
+            </p>
+          </div>
         </div>
 
-        <div className="p-5 space-y-4">
-          {config.recurrence.type === 'custom' && (
-            <div className="flex flex-wrap gap-2">
-              {WEEK_DAYS.map((day) => {
-                const selected = config.recurrence.daysOfWeek?.includes(day.value);
+        {/* Items */}
+        <div className="space-y-2.5">
+          {config.items.map((item, index) => (
+            <div key={index} className="flex items-end gap-2">
+              <div className="flex-1">
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                  Produto
+                </label>
+                <select
+                  value={item.productName}
+                  onChange={(e) =>
+                    handleItemChange(period, index, 'productName', e.target.value)
+                  }
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm text-slate-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15"
+                >
+                  <option value="" disabled>
+                    Escolha o produto
+                  </option>
+                  {availableProducts.map((p) => (
+                    <option key={p.id} value={p.name}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="w-20">
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                  Qtd
+                </label>
+                <input
+                  type="number"
+                  value={isNaN(item.quantity) ? '' : item.quantity}
+                  onChange={(e) =>
+                    handleItemChange(period, index, 'quantity', e.target.value)
+                  }
+                  className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-sm font-mono tabular-nums text-center text-slate-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => handleRemoveItem(period, index)}
+                className="p-2.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                title="Remover item"
+              >
+                <TrashIcon className="h-4 w-4" />
+              </button>
+            </div>
+          ))}
+
+          <button
+            type="button"
+            onClick={() => handleAddItem(period)}
+            className="flex items-center justify-center gap-1.5 w-full py-2 border border-dashed border-slate-300 rounded-lg text-xs font-medium text-slate-600 hover:bg-white hover:border-orange-400 hover:text-orange-600 transition-colors cursor-pointer"
+          >
+            <PlusIcon className="h-3.5 w-3.5" />
+            Adicionar Produto
+          </button>
+        </div>
+
+        {/* Frequency */}
+        <div className="pt-3 border-t border-slate-200/70">
+          <span className="flex items-center gap-1.5 text-xs font-medium text-slate-600 mb-2.5">
+            <CalendarDaysIcon className="h-4 w-4 text-slate-400" />
+            Frequência de entrega
+          </span>
+          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-200/70 rounded-lg">
+            {(['daily', 'weekdays', 'custom'] as RecurrenceType[]).map((type) => (
+              <button
+                key={type}
+                type="button"
+                onClick={() => handleRecurrenceTypeChange(period, type)}
+                className={`py-1.5 px-2 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  config.recurrence.type === type
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {type === 'daily' ? 'Diário' : type === 'weekdays' ? 'Seg a Sex' : 'Personalizado'}
+              </button>
+            ))}
+          </div>
+
+          <div
+            className={`mt-3 p-3 bg-white border border-slate-200 rounded-lg transition-opacity ${
+              config.recurrence.type === 'custom'
+                ? 'opacity-100'
+                : 'opacity-40 pointer-events-none'
+            }`}
+          >
+            <div className="flex justify-center gap-1.5">
+              {daysLabels.map((label, index) => {
+                const active = config.recurrence.daysOfWeek?.includes(index);
                 return (
                   <button
-                    key={day.value}
+                    key={index}
                     type="button"
-                    onClick={() => {
-                      updateShiftConfig(period, (prev) => {
-                        const current = prev.recurrence.daysOfWeek || [];
-                        const next = current.includes(day.value)
-                          ? current.filter((d) => d !== day.value)
-                          : [...current, day.value].sort();
-                        return {
-                          ...prev,
-                          recurrence: { ...prev.recurrence, daysOfWeek: next },
-                        };
-                      });
-                    }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                      selected
-                        ? 'bg-orange-600 text-white border-orange-600'
-                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    onClick={() => toggleDay(period, index)}
+                    title={fullDaysLabels[index]}
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center font-medium text-xs transition-colors border cursor-pointer ${
+                      active
+                        ? 'bg-orange-600 border-orange-600 text-white'
+                        : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'
                     }`}
                   >
-                    {day.label}
+                    {label}
                   </button>
                 );
               })}
             </div>
-          )}
-
-          {config.items.length === 0 ? (
-            <p className="text-xs text-slate-400 py-2">
-              Nenhum produto recorrente configurado para este turno.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {config.items.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="flex items-center gap-3 p-2.5 rounded-lg bg-slate-50 border border-slate-200/80"
-                >
-                  <select
-                    value={item.productName}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      updateShiftConfig(period, (prev) => {
-                        const items = [...prev.items];
-                        items[idx] = { ...items[idx], productName: val };
-                        return { ...prev, items };
-                      });
-                    }}
-                    className="flex-1 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-900 outline-none focus:border-orange-500"
-                  >
-                    <option value="">Selecione um produto...</option>
-                    {availableProducts.map((p) => (
-                      <option key={p.id} value={p.name}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-
-                  <div className="w-28">
-                    <input
-                      type="number"
-                      min={1}
-                      value={item.quantity}
-                      onChange={(e) => {
-                        const qty = Math.max(1, Number(e.target.value) || 1);
-                        updateShiftConfig(period, (prev) => {
-                          const items = [...prev.items];
-                          items[idx] = { ...items[idx], quantity: qty };
-                          return { ...prev, items };
-                        });
-                      }}
-                      className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-sm font-mono tabular-nums text-right text-slate-900 outline-none focus:border-orange-500"
-                    />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      updateShiftConfig(period, (prev) => ({
-                        ...prev,
-                        items: prev.items.filter((_, i) => i !== idx),
-                      }));
-                    }}
-                    className="p-1.5 text-slate-400 hover:text-red-600 rounded-md hover:bg-red-50 transition-colors cursor-pointer"
-                  >
-                    <TrashIcon className="h-4 w-4" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              const defaultProd = availableProducts[0]?.name || products[0]?.name || '';
-              updateShiftConfig(period, (prev) => ({
-                ...prev,
-                items: [...prev.items, { productName: defaultProd, quantity: 10 }],
-              }));
-            }}
-            disabled={availableProducts.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-orange-700 bg-orange-50 hover:bg-orange-100 rounded-lg transition-colors cursor-pointer disabled:opacity-40"
-          >
-            <PlusIcon className="h-3.5 w-3.5" />
-            Adicionar item ao turno
-          </button>
+          </div>
         </div>
       </div>
     );
   };
 
   return (
-    <div className="space-y-4">
-      {availableProducts.length === 0 && (
-        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
-          Configure ao menos um produto com preço na aba <strong>Tabela de Preços</strong> para montar a recorrência.
+    <Card className="p-6">
+      <form onSubmit={handleSubmit} className="space-y-6">
+        <div className="pb-4 border-b border-slate-100">
+          <h3 className="text-sm font-display font-semibold text-slate-900">
+            Pedidos Recorrentes
+          </h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Configure os itens e os dias da semana para geração automática de previsões de{' '}
+            {companyName}.
+          </p>
+          {availableProducts.length === 0 && (
+            <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-center gap-2 text-xs font-medium text-amber-800">
+              <ExclamationCircleIcon className="h-4 w-4 text-amber-600 shrink-0" />
+              <span>
+                Nenhum produto habilitado. Ative os produtos na aba "Tabela de Preços" primeiro.
+              </span>
+            </div>
+          )}
         </div>
-      )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {renderShiftSection('morning')}
-        {renderShiftSection('afternoon')}
-      </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {renderPeriodConfig('morning')}
+          {renderPeriodConfig('afternoon')}
+        </div>
 
-      <div className="flex items-center justify-end gap-3 pt-2">
-        {savedFeedback && (
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
-            <CheckIcon className="h-4 w-4" />
-            Recorrência salva!
-          </span>
-        )}
-        <Button onClick={handleSave}>Salvar Recorrência</Button>
-      </div>
-    </div>
+        <div className="pt-4 border-t border-slate-100 flex justify-end gap-3">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={handleCancel}
+            disabled={!hasChanges}
+          >
+            Descartar Alterações
+          </Button>
+          <Button type="submit" disabled={!hasChanges}>
+            Salvar Configuração
+          </Button>
+        </div>
+      </form>
+    </Card>
   );
 };
 
-export default RecurringOrderConfigPanel;
+export default RecurringOrderConfigComponent;

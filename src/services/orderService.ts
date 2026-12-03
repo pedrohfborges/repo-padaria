@@ -1,5 +1,18 @@
 import { Company, Order } from '../../types';
 
+/**
+ * ==============================================================================
+ * DOCUMENTAÇÃO DE NEGÓCIO - API DE PEDIDOS DE PRODUÇÃO & ROTA (PJ)
+ * ==============================================================================
+ *
+ * 1. FONTE ÚNICA DE VERDADE:
+ *    - Centraliza a geração da fila de Produção & Recorrência por data/turno.
+ *    - O Acerto de Rota consome exclusivamente os pedidos presentes na fila de
+ *      Produção & Recorrência (filtrados para clientes marcados como Rota),
+ *      garantindo que exclusões ou edições na produção reflitam na rota.
+ * ==============================================================================
+ */
+
 export const SKIPPED_DRAFTS_STORAGE_KEY = 'skipped_production_drafts';
 
 export interface QueueItem {
@@ -41,6 +54,10 @@ export const getLocalDateString = (offsetDays = 0): string => {
   return `${year}-${month}-${day}`;
 };
 
+/**
+ * Retorna todos os itens da fila de Produção & Recorrência para uma data (e opcionalmente turno).
+ * Respeita pedidos reais (pendentes ou confirmados), recorrências e exclusões salvas.
+ */
 export const getProductionOrdersForDate = (
   companies: Company[],
   dateStr: string,
@@ -110,6 +127,9 @@ export const getProductionOrdersForDate = (
   return list.sort((a, b) => a.company.name.localeCompare(b.company.name));
 };
 
+/**
+ * API que puxa todos os pedidos de CNPJ (PJ) marcados com recorrência ativa para uma data específica.
+ */
 export const getRecurringPJOrdersByDate = (
   companies: Company[],
   dateStr: string
@@ -117,6 +137,10 @@ export const getRecurringPJOrdersByDate = (
   return getProductionOrdersForDate(companies, dateStr);
 };
 
+/**
+ * Retorna exclusivamente os pedidos presentes em Produção & Recorrência
+ * pertencentes a clientes marcados como Cliente de Rota.
+ */
 export const getRouteRecurringOrdersByDate = (
   companies: Company[],
   dateStr: string
@@ -126,10 +150,17 @@ export const getRouteRecurringOrdersByDate = (
   );
 };
 
+/**
+ * Retorna a data de amanhã no formato YYYY-MM-DD
+ */
 export const getTomorrowDateStr = (): string => {
   return getLocalDateString(1);
 };
 
+/**
+ * API que puxa todos os pedidos de CNPJ (PJ) marcados com recorrência ativa para amanhã.
+ * @deprecated Use getRecurringPJOrdersByDate
+ */
 export const getTomorrowRecurringPJOrders = (companies: Company[]): QueueItem[] => {
   return getRecurringPJOrdersByDate(companies, getTomorrowDateStr());
 };

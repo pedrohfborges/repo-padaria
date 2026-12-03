@@ -1,478 +1,737 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Company } from '../types';
-import Card from './common/Card';
-import Button from './common/Button';
 import Input from './common/Input';
+import Button from './common/Button';
 import Avatar from './common/Avatar';
-import { maskCEP, maskCNPJ, maskCPF, maskPhone } from '../src/lib/masks';
 import {
-  PlusIcon,
-  MagnifyingGlassIcon,
   TrashIcon,
-  ChevronRightIcon,
+  BuildingStorefrontIcon,
+  PlusIcon,
   XMarkIcon,
+  MagnifyingGlassIcon,
+  CheckCircleIcon,
+  ExclamationCircleIcon,
+  ChevronRightIcon,
 } from './Icons';
+import { maskCPF, maskCNPJ, maskPhone, maskCEP } from '../src/lib/masks';
+import { validateCPF, validateCNPJ } from '../src/lib/validations';
 
-interface CompanyProfileProps {
-  companies: Company[];
-  onSelectCompany: (companyId: string) => void;
-  onAddCompany: (company: Omit<Company, 'id' | 'orders'>) => void;
-  onDeleteCompany: (companyId: string) => void;
-}
-
-const CompanyProfile: React.FC<CompanyProfileProps> = ({
-  companies,
-  onSelectCompany,
-  onAddCompany,
-  onDeleteCompany,
+const CompanyModal = ({
+  onSave,
+  onClose,
+  existingCompanies,
+}: {
+  onSave: (company: Omit<Company, 'id' | 'orders'>) => void;
+  onClose: () => void;
+  existingCompanies: Company[];
 }) => {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filterType, setFilterType] = useState<'ALL' | 'PJ' | 'PF' | 'ROUTE' | 'NFE'>('ALL');
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isLookingUp, setIsLookingUp] = useState(false);
-  const [lookupError, setLookupError] = useState('');
+  const [formData, setFormData] = useState({
+    name: '',
+    type: 'PJ' as 'PF' | 'PJ',
+    cnpj: '',
+    cpf: '',
+    address: '',
+    number: '',
+    bairro: '',
+    cep: '',
+    municipio: '',
+    uf: '',
+    phone: '',
+    inscricaoEstadual: '',
+    logoUrl: '',
+    doorSale: false,
+    orderScheduling: false,
+    emiteNF: false,
+    isRouteCustomer: false,
+  });
+  const [isLoadingCep, setIsLoadingCep] = useState(false);
+  const [isValidating, setIsValidating] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [isCnpjValid, setIsCnpjValid] = useState<boolean | null>(null);
+  const [isCpfValid, setIsCpfValid] = useState<boolean | null>(null);
 
-  const [type, setType] = useState<'PJ' | 'PF'>('PJ');
-  const [name, setName] = useState('');
-  const [doc, setDoc] = useState('');
-  const [inscricaoEstadual, setInscricaoEstadual] = useState('');
-  const [phone, setPhone] = useState('');
-  const [cep, setCep] = useState('');
-  const [address, setAddress] = useState('');
-  const [number, setNumber] = useState('');
-  const [bairro, setBairro] = useState('');
-  const [municipio, setMunicipio] = useState('');
-  const [uf, setUf] = useState('');
-  const [emiteNF, setEmiteNF] = useState(true);
-  const [isRouteCustomer, setIsRouteCustomer] = useState(false);
-  const [doorSale, setDoorSale] = useState(false);
-  const [orderScheduling, setOrderScheduling] = useState(true);
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const { name, value, type, checked } = e.target;
+    let maskedValue = value;
 
-  const resetForm = () => {
-    setType('PJ');
-    setName('');
-    setDoc('');
-    setInscricaoEstadual('');
-    setPhone('');
-    setCep('');
-    setAddress('');
-    setNumber('');
-    setBairro('');
-    setMunicipio('');
-    setUf('');
-    setEmiteNF(true);
-    setIsRouteCustomer(false);
-    setDoorSale(false);
-    setOrderScheduling(true);
-    setLookupError('');
-  };
-
-  const handleLookupCNPJ = async () => {
-    const clean = doc.replace(/\D/g, '');
-    if (clean.length !== 14) {
-      setLookupError('Informe os 14 dígitos do CNPJ.');
+    if (type === 'checkbox') {
+      const isChecked = checked;
+      setFormData((prev) => {
+        const newData = { ...prev, [name]: isChecked };
+        if (name === 'doorSale' && isChecked) {
+          newData.orderScheduling = false;
+        }
+        return newData;
+      });
       return;
     }
-    setIsLookingUp(true);
-    setLookupError('');
-    try {
-      const res = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${clean}`);
-      if (!res.ok) throw new Error('CNPJ não encontrado');
-      const data = await res.json();
-      setName(data.nome_fantasia || data.razao_social || name);
-      if (data.cep) setCep(maskCEP(String(data.cep)));
-      if (data.logradouro) setAddress(data.logradouro);
-      if (data.numero) setNumber(data.numero);
-      if (data.bairro) setBairro(data.bairro);
-      if (data.municipio) setMunicipio(data.municipio);
-      if (data.uf) setUf(data.uf);
-      if (data.ddd_telefone_1) setPhone(maskPhone(data.ddd_telefone_1));
-    } catch {
-      setLookupError('Não foi possível consultar o CNPJ automaticamente.');
-    } finally {
-      setIsLookingUp(false);
+
+    if (name === 'cpf') {
+      maskedValue = maskCPF(value);
+      setIsCpfValid(null);
+      setValidationError(null);
     }
+    if (name === 'cnpj') {
+      maskedValue = maskCNPJ(value);
+      setIsCnpjValid(null);
+      setValidationError(null);
+    }
+    if (name === 'phone') maskedValue = maskPhone(value);
+    if (name === 'cep') maskedValue = maskCEP(value);
+
+    setFormData((prev) => {
+      const newData = { ...prev, [name]: maskedValue };
+      if (name === 'inscricaoEstadual' && !maskedValue) {
+        newData.emiteNF = false;
+      }
+      return newData;
+    });
   };
 
-  const handleLookupCEP = async (rawCep: string) => {
-    const clean = rawCep.replace(/\D/g, '');
-    if (clean.length !== 8) return;
+  const handleCnpjBlur = async () => {
+    const cnpj = formData.cnpj.replace(/\D/g, '');
+    if (cnpj.length !== 14) return;
+
+    if (!validateCNPJ(cnpj)) {
+      setIsCnpjValid(false);
+      setValidationError('CNPJ inválido (dígitos verificadores incorretos).');
+      return;
+    }
+
+    setIsValidating(true);
+    setValidationError(null);
     try {
-      const res = await fetch(`https://viacep.com.br/ws/${clean}/json/`);
-      const data = await res.json();
-      if (!data.erro) {
-        setAddress(data.logradouro || address);
-        setBairro(data.bairro || bairro);
-        setMunicipio(data.localidade || municipio);
-        setUf(data.uf || uf);
+      const response = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`);
+      if (response.ok) {
+        const data = await response.json();
+        setIsCnpjValid(true);
+        if (!formData.name) {
+          setFormData((prev) => ({
+            ...prev,
+            name: data.razao_social || data.nome_fantasia || prev.name,
+            address: data.logradouro || prev.address,
+            number: data.numero || prev.number,
+            bairro: data.bairro || prev.bairro,
+            cep: data.cep || prev.cep,
+            municipio: data.municipio || prev.municipio,
+            uf: data.uf || prev.uf,
+          }));
+        }
+      } else {
+        setIsCnpjValid(false);
+        setValidationError('CNPJ não encontrado na base da Receita Federal.');
       }
     } catch {
-      // ignore offline error
+      setIsCnpjValid(true);
+    } finally {
+      setIsValidating(false);
     }
   };
 
-  const handleCreate = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return;
+  const handleCpfBlur = () => {
+    const cpf = formData.cpf.replace(/\D/g, '');
+    if (cpf.length !== 11) return;
 
-    onAddCompany({
-      name: name.trim(),
-      type,
-      cnpj: type === 'PJ' ? doc : undefined,
-      cpf: type === 'PF' ? doc : undefined,
-      inscricaoEstadual: inscricaoEstadual.trim() || undefined,
-      phone,
-      cep,
-      address: address || 'Rua Principal',
-      number: number || 'S/N',
-      bairro: bairro || 'Centro',
-      municipio: municipio || 'Belo Horizonte',
-      uf: uf || 'MG',
-      logoUrl: '',
-      emiteNF,
-      isRouteCustomer,
-      doorSale,
-      orderScheduling,
-      productSettings: [],
-      recurringOrders: [],
-    });
-
-    setIsModalOpen(false);
-    resetForm();
+    if (validateCPF(cpf)) {
+      setIsCpfValid(true);
+      setValidationError(null);
+    } else {
+      setIsCpfValid(false);
+      setValidationError('CPF inválido.');
+    }
   };
 
-  const filteredCompanies = companies.filter((c) => {
-    const matchesSearch =
-      c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (c.cnpj || '').includes(searchTerm) ||
-      (c.cpf || '').includes(searchTerm);
-    if (!matchesSearch) return false;
-    if (filterType === 'PJ') return c.type === 'PJ';
-    if (filterType === 'PF') return c.type === 'PF';
-    if (filterType === 'ROUTE') return Boolean(c.isRouteCustomer);
-    if (filterType === 'NFE') return Boolean(c.emiteNF);
-    return true;
-  });
+  const handleCepBlur = async (e: React.FocusEvent<HTMLInputElement>) => {
+    const cep = e.target.value.replace(/\D/g, '');
+    if (cep.length !== 8) return;
+    setIsLoadingCep(true);
+    try {
+      const response = await fetch(`https://viacep.com.br/ws/${cep}/json/`);
+      const data = await response.json();
+      if (!data.erro) {
+        setFormData((prev) => ({
+          ...prev,
+          address: data.logradouro || '',
+          bairro: data.bairro || '',
+          municipio: data.localidade || '',
+          uf: data.uf || '',
+        }));
+        setTimeout(() => {
+          const numberInput = document.getElementsByName('number')[0] as HTMLInputElement;
+          if (numberInput) numberInput.focus();
+        }, 100);
+      }
+    } catch {
+      // Silencioso para não bloquear preenchimento manual
+    } finally {
+      setIsLoadingCep(false);
+    }
+  };
 
-  return (
-    <div className="space-y-5 animate-fade-in">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">Clientes e Empresas</h2>
-          <p className="text-sm text-slate-500">
-            Gerencie cadastros, tabela de preços por unidade/kg, rota e recorrência.
-          </p>
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    const cnpj = formData.cnpj.replace(/\D/g, '');
+    const cpf = formData.cpf.replace(/\D/g, '');
+
+    const isDuplicate = existingCompanies.some((c) => {
+      if (formData.type === 'PJ' && cnpj && c.cnpj?.replace(/\D/g, '') === cnpj) return true;
+      if (formData.type === 'PF' && cpf && c.cpf?.replace(/\D/g, '') === cpf) return true;
+      return false;
+    });
+
+    if (isDuplicate) {
+      setValidationError('Cliente já cadastrado com este CPF/CNPJ.');
+      return;
+    }
+
+    if (formData.type === 'PJ') {
+      if (!validateCNPJ(cnpj)) {
+        setValidationError('CNPJ inválido.');
+        return;
+      }
+    } else {
+      if (!validateCPF(cpf)) {
+        setValidationError('CPF inválido.');
+        return;
+      }
+    }
+
+    onSave(formData);
+  };
+
+  return createPortal(
+    <div
+      className="fixed inset-0 bg-slate-900/40 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-xs animate-fade-in"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="w-full max-w-2xl bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-xl overflow-hidden flex flex-col max-h-[94dvh] sm:max-h-[90dvh]">
+        {/* Header */}
+        <div className="shrink-0 px-4 sm:px-6 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-base font-display font-semibold text-slate-900 truncate">
+              Novo Cliente
+            </h3>
+            <p className="text-xs text-slate-500 truncate">
+              Preencha os dados fiscais, endereço e modalidades de atendimento
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+            aria-label="Fechar"
+          >
+            <XMarkIcon className="h-5 w-5" />
+          </button>
         </div>
-        <Button
-          onClick={() => {
-            resetForm();
-            setIsModalOpen(true);
-          }}
-        >
-          <PlusIcon className="h-4 w-4" />
-          Novo Cliente
-        </Button>
-      </div>
 
-      <Card className="p-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
-          <div className="relative w-full md:max-w-xs">
-            <MagnifyingGlassIcon className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Buscar por nome, CNPJ ou CPF..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:bg-white focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15"
-            />
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 space-y-3.5">
+            {/* Tipo de Cadastro + Nome */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+              <div className="md:col-span-5">
+                <span className="block text-xs font-medium text-slate-600 mb-1.5">
+                  Tipo de Cadastro
+                </span>
+                <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => setFormData((prev) => ({ ...prev, type: 'PJ' }))}
+                    className={`py-2 px-2 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      formData.type === 'PJ'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Pessoa Jurídica
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormData((prev) => ({
+                        ...prev,
+                        type: 'PF',
+                        inscricaoEstadual: '',
+                        emiteNF: false,
+                      }))
+                    }
+                    className={`py-2 px-2 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      formData.type === 'PF'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Pessoa Física
+                  </button>
+                </div>
+              </div>
+
+              <div className="md:col-span-7">
+                <Input
+                  label="Nome ou Razão Social"
+                  name="name"
+                  placeholder="Ex: Padaria Doce Pão"
+                  value={formData.name}
+                  onChange={handleChange}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-3">
+              <div className={formData.type === 'PJ' ? 'md:col-span-4' : 'md:col-span-6'}>
+                {formData.type === 'PJ' ? (
+                  <div className="relative">
+                    <Input
+                      label="CNPJ"
+                      name="cnpj"
+                      placeholder="00.000.000/0001-00"
+                      value={formData.cnpj}
+                      onChange={handleChange}
+                      onBlur={handleCnpjBlur}
+                      required
+                      className={`font-mono pr-9 ${
+                        isCnpjValid === false
+                          ? 'border-red-500'
+                          : isCnpjValid === true
+                          ? 'border-emerald-500'
+                          : ''
+                      }`}
+                    />
+                    {isValidating && (
+                      <div className="absolute right-3 top-[34px]">
+                        <div className="animate-spin h-4 w-4 border-2 border-orange-600 border-t-transparent rounded-full" />
+                      </div>
+                    )}
+                    {isCnpjValid === true && !isValidating && (
+                      <CheckCircleIcon className="absolute right-3 top-[34px] h-4 w-4 text-emerald-600" />
+                    )}
+                    {isCnpjValid === false && !isValidating && (
+                      <ExclamationCircleIcon className="absolute right-3 top-[34px] h-4 w-4 text-red-600" />
+                    )}
+                  </div>
+                ) : (
+                  <div className="relative">
+                    <Input
+                      label="CPF"
+                      name="cpf"
+                      placeholder="000.000.000-00"
+                      value={formData.cpf}
+                      onChange={handleChange}
+                      onBlur={handleCpfBlur}
+                      required
+                      className={`font-mono pr-9 ${
+                        isCpfValid === false
+                          ? 'border-red-500'
+                          : isCpfValid === true
+                          ? 'border-emerald-500'
+                          : ''
+                      }`}
+                    />
+                    {isCpfValid === true && (
+                      <CheckCircleIcon className="absolute right-3 top-[34px] h-4 w-4 text-emerald-600" />
+                    )}
+                    {isCpfValid === false && (
+                      <ExclamationCircleIcon className="absolute right-3 top-[34px] h-4 w-4 text-red-600" />
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className={formData.type === 'PJ' ? 'md:col-span-4' : 'md:col-span-6'}>
+                <Input
+                  label="Telefone"
+                  name="phone"
+                  placeholder="(11) 99999-9999"
+                  value={formData.phone}
+                  onChange={handleChange}
+                  className="font-mono"
+                  required
+                />
+              </div>
+
+              {formData.type === 'PJ' && (
+                <div className="sm:col-span-2 md:col-span-4">
+                  <Input
+                    label="Inscrição Estadual"
+                    name="inscricaoEstadual"
+                    value={formData.inscricaoEstadual}
+                    onChange={handleChange}
+                    placeholder="Isento ou número da IE"
+                  />
+                </div>
+              )}
+            </div>
+
+            {validationError && (
+              <div className="bg-red-50 border border-red-200 px-3.5 py-2 rounded-lg text-xs font-medium text-red-700">
+                {validationError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-12 gap-3">
+              <div className="col-span-12 sm:col-span-3">
+                <Input
+                  label="CEP"
+                  name="cep"
+                  placeholder="00000-000"
+                  value={formData.cep}
+                  onChange={handleChange}
+                  onBlur={handleCepBlur}
+                  className="font-mono"
+                  required
+                />
+              </div>
+              <div className="col-span-8 sm:col-span-7">
+                <Input
+                  label={isLoadingCep ? 'Buscando endereço...' : 'Endereço'}
+                  name="address"
+                  value={formData.address}
+                  onChange={handleChange}
+                  required
+                  disabled={isLoadingCep}
+                />
+              </div>
+              <div className="col-span-4 sm:col-span-2">
+                <Input
+                  label="Número"
+                  name="number"
+                  value={formData.number}
+                  onChange={handleChange}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 gap-3">
+              <div className="col-span-12 sm:col-span-5">
+                <Input
+                  label="Bairro"
+                  name="bairro"
+                  value={formData.bairro}
+                  onChange={handleChange}
+                  required
+                  disabled={isLoadingCep}
+                />
+              </div>
+              <div className="col-span-8 sm:col-span-5">
+                <Input
+                  label="Município"
+                  name="municipio"
+                  value={formData.municipio}
+                  onChange={handleChange}
+                  required
+                  disabled={isLoadingCep}
+                />
+              </div>
+              <div className="col-span-4 sm:col-span-2">
+                <Input
+                  label="UF"
+                  name="uf"
+                  value={formData.uf}
+                  onChange={handleChange}
+                  required
+                  disabled={isLoadingCep}
+                />
+              </div>
+            </div>
+
+            {/* Modalidades */}
+            <div className="pt-2 border-t border-slate-100">
+              <span className="block text-xs font-medium text-slate-600 mb-1.5">
+                Modalidades de Operação
+              </span>
+              {formData.type === 'PJ' && (
+                <p className="text-xs text-amber-700 bg-amber-50/80 border border-amber-200/80 rounded-lg px-3 py-1.5 mb-2.5">
+                  Lembrete: a opção <strong>Emite NF</strong> só é habilitada quando o campo <strong>Inscrição Estadual</strong> estiver preenchido.
+                </p>
+              )}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    name="doorSale"
+                    checked={formData.doorSale}
+                    onChange={handleChange}
+                    className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500 cursor-pointer shrink-0"
+                  />
+                  <span>Venda na porta</span>
+                </label>
+
+                <label
+                  className={`flex items-center gap-2 text-xs font-medium select-none ${
+                    formData.doorSale ? 'text-slate-400 cursor-not-allowed' : 'text-slate-700 cursor-pointer'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    name="orderScheduling"
+                    checked={formData.orderScheduling}
+                    onChange={handleChange}
+                    disabled={formData.doorSale}
+                    className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500 cursor-pointer disabled:opacity-40 shrink-0"
+                  />
+                  <span>Recorrência</span>
+                </label>
+
+                <label
+                  title={
+                    formData.type === 'PF'
+                      ? 'Disponível apenas para Pessoa Jurídica (PJ)'
+                      : !formData.inscricaoEstadual
+                        ? 'Preencha a Inscrição Estadual para habilitar'
+                        : undefined
+                  }
+                  className={`flex items-center gap-2 text-xs font-medium select-none ${
+                    formData.type === 'PF' || !formData.inscricaoEstadual
+                      ? 'text-slate-400 cursor-not-allowed'
+                      : 'text-slate-700 cursor-pointer'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    name="emiteNF"
+                    checked={formData.emiteNF}
+                    onChange={handleChange}
+                    disabled={formData.type === 'PF' || !formData.inscricaoEstadual}
+                    className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500 cursor-pointer disabled:opacity-40 shrink-0"
+                  />
+                  <span>Emite NF</span>
+                </label>
+
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    name="isRouteCustomer"
+                    checked={formData.isRouteCustomer}
+                    onChange={handleChange}
+                    className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500 cursor-pointer shrink-0"
+                  />
+                  <span>Cliente de Rota</span>
+                </label>
+              </div>
+            </div>
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                { id: 'ALL', label: 'Todos' },
-                { id: 'PJ', label: 'Pessoa Jurídica' },
-                { id: 'PF', label: 'Pessoa Física' },
-                { id: 'ROUTE', label: 'Entrega em Rota' },
-                { id: 'NFE', label: 'Emite NF-e' },
-              ] as const
-            ).map((tab) => (
+          <div className="shrink-0 px-4 sm:px-6 py-3 border-t border-slate-100 bg-slate-50/70 flex flex-col-reverse sm:flex-row justify-end gap-2.5">
+            <Button type="button" variant="secondary" onClick={onClose} className="w-full sm:w-auto">
+              Cancelar
+            </Button>
+            <Button type="submit" className="w-full sm:w-auto">
+              Cadastrar Cliente
+            </Button>
+          </div>
+        </form>
+      </div>
+    </div>,
+    document.body
+  );
+};
+
+interface CompanyManagementProps {
+  companies: Company[];
+  onAdd: (company: Omit<Company, 'id' | 'orders'>) => void;
+  onUpdate: (company: Company) => void;
+  onDelete: (companyId: string) => void;
+  onViewCompany: (companyId: string) => void;
+}
+
+const CompanyManagement: React.FC<CompanyManagementProps> = ({
+  companies,
+  onAdd,
+  onDelete,
+  onViewCompany,
+}) => {
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [filter, setFilter] = useState<'Todos' | 'PF' | 'PJ'>('Todos');
+
+  const handleSave = (companyData: Omit<Company, 'id' | 'orders'>) => {
+    onAdd(companyData);
+    setIsAddModalOpen(false);
+    setSuccessMessage('Cliente cadastrado com sucesso.');
+    setTimeout(() => setSuccessMessage(null), 3000);
+  };
+
+  const filteredCompanies = companies.filter((company) => {
+    const matchesSearch =
+      company.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (company.cnpj && company.cnpj.includes(searchTerm)) ||
+      (company.cpf && company.cpf.includes(searchTerm)) ||
+      (company.phone && company.phone.includes(searchTerm));
+
+    const matchesFilter = filter === 'Todos' || company.type === filter;
+    return matchesSearch && matchesFilter;
+  });
+
+  const getCapabilitiesText = (company: Company) => {
+    const parts: string[] = [company.type || 'PJ'];
+    if (company.doorSale) parts.push('Venda na Porta');
+    if (company.orderScheduling) parts.push('Recorrência');
+    if (company.isRouteCustomer) parts.push('Rota');
+    if (company.emiteNF) parts.push('NF-e');
+    return parts.join(' · ');
+  };
+
+  return (
+    <div className="space-y-6 animate-fade-in">
+      {/* Toolbar */}
+      <div className="flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1 min-w-0">
+          <div className="relative flex-1 sm:max-w-xs">
+            <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Buscar por nome, CPF, CNPJ ou telefone..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-9 pr-8 py-2 bg-white border border-slate-200 rounded-lg text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15 transition-colors"
+            />
+            {searchTerm && (
               <button
-                key={tab.id}
                 type="button"
-                onClick={() => setFilterType(tab.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                  filterType === tab.id
-                    ? 'bg-orange-600 text-white border-orange-600'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                onClick={() => setSearchTerm('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <XMarkIcon className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg self-start sm:self-auto">
+            {(['Todos', 'PJ', 'PF'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setFilter(f)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  filter === f
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {tab.label}
+                {f}
               </button>
             ))}
           </div>
         </div>
 
-        <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
-          {filteredCompanies.length > 0 ? (
-            filteredCompanies.map((company) => {
-              const activeProductsCount =
-                company.productSettings?.filter((s) => s.buys && s.price > 0).length || 0;
-              return (
-                <div
-                  key={company.id}
-                  onClick={() => onSelectCompany(company.id)}
-                  className="p-4 bg-white hover:bg-slate-50/80 transition-colors flex items-center justify-between gap-4 cursor-pointer"
-                >
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <Avatar src={company.logoUrl} name={company.name} size="md" />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <p className="text-sm font-semibold text-slate-900 truncate">
-                          {company.name}
-                        </p>
-                        <span className="text-[11px] font-medium text-slate-500">
-                          {company.type}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-500 mt-0.5 truncate">
-                        <span className="font-mono">
-                          {company.type === 'PJ' ? company.cnpj : company.cpf}
-                        </span>
-                        {company.phone ? ` · ${company.phone}` : ''}
-                        {company.municipio ? ` · ${company.municipio}/${company.uf || ''}` : ''}
-                      </p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        {activeProductsCount} produto(s) com preço
-                        {company.isRouteCustomer ? ' · Rota' : ''}
-                        {company.emiteNF ? ' · NF-e' : ''}
-                        {company.doorSale ? ' · Porta' : ''}
-                      </p>
-                    </div>
-                  </div>
+        <Button onClick={() => setIsAddModalOpen(true)} className="w-full md:w-auto justify-center">
+          <PlusIcon className="h-4 w-4" />
+          Novo Cliente
+        </Button>
+      </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDeleteCompany(company.id);
-                      }}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
-                      title="Excluir cliente"
-                    >
-                      <TrashIcon className="h-4 w-4" />
-                    </button>
-                    <ChevronRightIcon className="h-4 w-4 text-slate-400" />
-                  </div>
-                </div>
-              );
-            })
-          ) : (
-            <div className="py-10 text-center text-sm text-slate-400 bg-white">
-              Nenhum cliente encontrado para o filtro selecionado.
-            </div>
-          )}
+      {successMessage && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-2.5 rounded-lg text-xs font-medium flex items-center gap-2">
+          <CheckCircleIcon className="h-4 w-4 shrink-0" />
+          <span>{successMessage}</span>
         </div>
-      </Card>
+      )}
 
-      {isModalOpen &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[100] bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4"
-            onClick={() => setIsModalOpen(false)}
-          >
-            <div
-              className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-                <h3 className="text-base font-bold text-slate-900">Novo Cliente</h3>
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-                >
-                  <XMarkIcon className="h-5 w-5" />
-                </button>
-              </div>
-
-              <form onSubmit={handleCreate} className="p-6 overflow-y-auto space-y-4">
-                <div className="flex gap-2">
-                  {(['PJ', 'PF'] as const).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => {
-                        setType(t);
-                        setDoc('');
-                        setLookupError('');
-                      }}
-                      className={`flex-1 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${
-                        type === t
-                          ? 'bg-orange-600 text-white border-orange-600'
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      {t === 'PJ' ? 'Pessoa Jurídica (CNPJ)' : 'Pessoa Física (CPF)'}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-                  <div className="sm:col-span-2">
-                    <Input
-                      label={type === 'PJ' ? 'CNPJ' : 'CPF'}
-                      value={doc}
-                      onChange={(e) =>
-                        setDoc(
-                          type === 'PJ'
-                            ? maskCNPJ(e.target.value)
-                            : maskCPF(e.target.value)
-                        )
-                      }
-                      placeholder={type === 'PJ' ? '00.000.000/0001-00' : '000.000.000-00'}
-                      required
-                    />
+      {/* Client Table / List */}
+      {filteredCompanies.length > 0 ? (
+        <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden">
+          <div className="divide-y divide-slate-100">
+            {filteredCompanies.map((company) => (
+              <div
+                key={company.id}
+                onClick={() => onViewCompany(company.id)}
+                className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50/80 transition-colors cursor-pointer group"
+              >
+                <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                  <Avatar src={company.logoUrl} name={company.name} size="md" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-semibold text-slate-900 truncate">
+                        {company.name}
+                      </h3>
+                    </div>
+                    <p className="text-xs text-slate-500 truncate mt-0.5">
+                      <span>{getCapabilitiesText(company)}</span>
+                      {company.phone && (
+                        <>
+                          <span aria-hidden="true" className="mx-1.5">·</span>
+                          <span className="font-mono tabular-nums">{company.phone}</span>
+                        </>
+                      )}
+                    </p>
                   </div>
-                  {type === 'PJ' && (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={handleLookupCNPJ}
-                      disabled={isLookingUp}
-                    >
-                      {isLookingUp ? 'Consultando...' : 'Buscar CNPJ'}
-                    </Button>
-                  )}
                 </div>
 
-                {lookupError && (
-                  <p className="text-xs text-red-600">{lookupError}</p>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Input
-                    label={type === 'PJ' ? 'Nome Fantasia / Razão Social' : 'Nome Completo'}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    required
-                  />
-                  <Input
-                    label="Inscrição Estadual (opcional)"
-                    value={inscricaoEstadual}
-                    onChange={(e) => setInscricaoEstadual(e.target.value)}
-                    placeholder="Somente números"
-                  />
-                  <Input
-                    label="Telefone / WhatsApp"
-                    value={phone}
-                    onChange={(e) => setPhone(maskPhone(e.target.value))}
-                    placeholder="(31)99999-9999"
-                  />
-                  <Input
-                    label="CEP"
-                    value={cep}
-                    onChange={(e) => {
-                      const masked = maskCEP(e.target.value);
-                      setCep(masked);
-                      handleLookupCEP(masked);
-                    }}
-                    placeholder="00000-000"
-                  />
+                <div className="hidden md:block text-right shrink-0">
+                  <p className="text-xs font-mono tabular-nums text-slate-600">
+                    {company.type === 'PF' ? company.cpf || '—' : company.cnpj || '—'}
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    {company.municipio ? `${company.municipio}${company.uf ? `/${company.uf}` : ''}` : 'Detalhes e preços'}
+                  </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                  <div className="sm:col-span-3">
-                    <Input
-                      label="Logradouro"
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                    />
-                  </div>
-                  <Input
-                    label="Número"
-                    value={number}
-                    onChange={(e) => setNumber(e.target.value)}
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <Input
-                    label="Bairro"
-                    value={bairro}
-                    onChange={(e) => setBairro(e.target.value)}
-                  />
-                  <Input
-                    label="Município"
-                    value={municipio}
-                    onChange={(e) => setMunicipio(e.target.value)}
-                  />
-                  <Input
-                    label="UF"
-                    value={uf}
-                    onChange={(e) => setUf(e.target.value.toUpperCase())}
-                    maxLength={2}
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-                  <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={orderScheduling}
-                      onChange={(e) => setOrderScheduling(e.target.checked)}
-                      className="rounded border-slate-300 text-orange-600 focus:ring-orange-500"
-                    />
-                    Usa Programação
-                  </label>
-                  <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={isRouteCustomer}
-                      onChange={(e) => setIsRouteCustomer(e.target.checked)}
-                      className="rounded border-slate-300 text-orange-600 focus:ring-orange-500"
-                    />
-                    Cliente de Rota
-                  </label>
-                  <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={emiteNF}
-                      onChange={(e) => setEmiteNF(e.target.checked)}
-                      className="rounded border-slate-300 text-orange-600 focus:ring-orange-500"
-                    />
-                    Emite NF-e
-                  </label>
-                  <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={doorSale}
-                      onChange={(e) => setDoorSale(e.target.checked)}
-                      className="rounded border-slate-300 text-orange-600 focus:ring-orange-500"
-                    />
-                    Venda na Porta
-                  </label>
-                </div>
-
-                <div className="flex justify-end gap-2 pt-4 border-t border-slate-100">
-                  <Button
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
                     type="button"
-                    variant="secondary"
-                    onClick={() => setIsModalOpen(false)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDelete(company.id);
+                    }}
+                    className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                    title="Excluir cliente"
                   >
-                    Cancelar
-                  </Button>
-                  <Button type="submit">Cadastrar Cliente</Button>
+                    <TrashIcon className="h-4 w-4" />
+                  </button>
+                  <ChevronRightIcon className="h-4 w-4 text-slate-300 group-hover:text-slate-500 transition-colors" />
                 </div>
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : companies.length > 0 ? (
+        <div className="text-center py-14 bg-white rounded-xl border border-dashed border-slate-200">
+          <MagnifyingGlassIcon className="mx-auto h-8 w-8 text-slate-300 mb-2" />
+          <p className="text-sm font-medium text-slate-600">
+            Nenhum cliente encontrado para os filtros atuais
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchTerm('');
+              setFilter('Todos');
+            }}
+            className="mt-2 text-xs font-medium text-orange-600 hover:text-orange-700 cursor-pointer"
+          >
+            Limpar filtros
+          </button>
+        </div>
+      ) : (
+        <div className="text-center py-16 bg-white rounded-xl border border-dashed border-slate-200">
+          <BuildingStorefrontIcon className="mx-auto h-9 w-9 text-slate-300 mb-3" />
+          <h3 className="text-sm font-semibold text-slate-900">Nenhum cliente cadastrado</h3>
+          <p className="mt-1 text-xs text-slate-500">
+            Cadastre seus clientes PF e PJ para definir tabelas de preços e recorrências.
+          </p>
+          <div className="mt-4">
+            <Button onClick={() => setIsAddModalOpen(true)}>
+              <PlusIcon className="h-4 w-4" />
+              Cadastrar Primeiro Cliente
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {isAddModalOpen && (
+        <CompanyModal
+          onSave={handleSave}
+          onClose={() => setIsAddModalOpen(false)}
+          existingCompanies={companies}
+        />
+      )}
     </div>
   );
 };
 
-export default CompanyProfile;
+export default CompanyManagement;

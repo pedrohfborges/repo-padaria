@@ -1,3 +1,4 @@
+
 import React from 'react';
 
 type IconProps = React.SVGProps<SVGSVGElement>;
@@ -33,9 +34,9 @@ export const TrashIcon: React.FC<IconProps> = (props) => (
 );
 
 export const CheckCircleIcon: React.FC<IconProps> = (props) => (
-  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
-  </svg>
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+    </svg>
 );
 
 export const ExclamationCircleIcon: React.FC<IconProps> = (props) => (
@@ -45,27 +46,27 @@ export const ExclamationCircleIcon: React.FC<IconProps> = (props) => (
 );
 
 export const UserPlusIcon: React.FC<IconProps> = (props) => (
-  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M19 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0ZM3 19.235v-.11a6.375 6.375 0 0 1 12.75 0v.109A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766Z" />
-  </svg>
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M19 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0ZM3 19.235v-.11a6.375 6.375 0 0 1 12.75 0v.109A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766Z" />
+    </svg>
 );
 
 export const PlusIcon: React.FC<IconProps> = (props) => (
-  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-  </svg>
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+    </svg>
 );
 
 export const Bars3Icon: React.FC<IconProps> = (props) => (
-  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
-  </svg>
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+    </svg>
 );
 
 export const XMarkIcon: React.FC<IconProps> = (props) => (
-  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-  </svg>
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+    </svg>
 );
 
 export const PencilIcon: React.FC<IconProps> = (props) => (
@@ -81,9 +82,9 @@ export const ArrowRightOnRectangleIcon: React.FC<IconProps> = (props) => (
 );
 
 export const ClipboardDocumentListIcon: React.FC<IconProps> = (props) => (
-  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 0 0 2.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 0 0-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75 2.25 2.25 0 0 0-.1-.664m-5.8 0A2.251 2.251 0 0 1 5.25 6h.008a2.25 2.25 0 0 1 2.242 2.135 48.425 48.425 0 0 0-.115 1.151 2.251 2.251 0 0 1-2.242 2.135h-.008A2.25 2.25 0 0 1 3 8.635V6.108c0-1.135.845-2.098 1.976-2.192a48.424 48.424 0 0 0 1.123-.08" />
-  </svg>
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 0 0 2.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 0 0-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75 2.25 2.25 0 0 0-.1-.664m-5.8 0A2.251 2.251 0 0 1 5.25 6h.008a2.25 2.25 0 0 1 2.242 2.135 48.425 48.425 0 0 0-.115 1.151 2.251 2.251 0 0 1-2.242 2.135h-.008A2.25 2.25 0 0 1 3 8.635V6.108c0-1.135.845-2.098 1.976-2.192a48.424 48.424 0 0 0 1.123-.08" />
+    </svg>
 );
 
 export const CalendarDaysIcon: React.FC<IconProps> = (props) => (
@@ -111,9 +112,9 @@ export const MoonIcon: React.FC<IconProps> = (props) => (
 );
 
 export const Cog6ToothIcon: React.FC<IconProps> = (props) => (
-  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M9.594 3.94c.09-.542.56-1.007 1.11-.962a8.25 8.25 0 0 1 5.27 5.27c.045.55-.42.996-.962 1.11l-1.524.381a.5.5 0 0 0-.47.47l-.38 1.523c-.114.46-.461.823-.888.943l-1.42.354a.5.5 0 0 1-.61-.61l.354-1.42c.12-.427.483-.774.943-.888l1.523-.38a.5.5 0 0 0 .47-.47l.38-1.524c.045-.182.008-.368-.1-.523l-.153-.229a.5.5 0 0 1-.07-.31l.07-1.018c.03-.44.32-.806.74-.95l1.42-.472c.473-.157.8-.553.8-.997V4.94c0-.444-.327-.84-.8-.997l-1.42-.472a1.25 1.25 0 0 0-.95-.03l-1.018.07a.5.5 0 0 1-.31.07l-.229-.153c-.155-.108-.34-.145-.523-.1L9.594 3.94ZM18.75 9.193l.38 1.524c.114.46.461.823.888.943l1.42.354a.5.5 0 0 1 .61.61l-.354 1.42c-.12.427-.483.774-.943.888l-1.523.38a.5.5 0 0 0-.47.47l-.38 1.523c.045.55.42 1 .962 1.11a8.25 8.25 0 0 0 5.27-5.27c.045-.55-.42-.996-.962-1.11l-1.524-.381a.5.5 0 0 0-.47-.47l-.38-1.523c.045-.182.008-.368-.1-.523l-.153-.229a.5.5 0 0 1-.07-.31l.07-1.018c.03-.44.32-.806.74-.95l1.42-.472c.473-.157.8-.553.8-.997V8.193c0-.444-.327-.84-.8-.997l-1.42-.472a1.25 1.25 0 0 0-.95-.03l-1.018.07a.5.5 0 0 1-.31.07l-.229-.153c-.155-.108-.34-.145-.523-.1L18.75 9.193Z" />
-  </svg>
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M9.594 3.94c.09-.542.56-1.007 1.11-.962a8.25 8.25 0 0 1 5.27 5.27c.045.55-.42.996-.962 1.11l-1.524.381a.5.5 0 0 0-.47.47l-.38 1.523c-.114.46-.461.823-.888.943l-1.42.354a.5.5 0 0 1-.61-.61l.354-1.42c.12-.427.483-.774.943-.888l1.523-.38a.5.5 0 0 0 .47-.47l.38-1.524c.045-.182.008-.368-.1-.523l-.153-.229a.5.5 0 0 1-.07-.31l.07-1.018c.03-.44.32-.806.74-.95l1.42-.472c.473-.157.8-.553.8-.997V4.94c0-.444-.327-.84-.8-.997l-1.42-.472a1.25 1.25 0 0 0-.95-.03l-1.018.07a.5.5 0 0 1-.31.07l-.229-.153c-.155-.108-.34-.145-.523-.1L9.594 3.94ZM18.75 9.193l.38 1.524c.114.46.461.823.888.943l1.42.354a.5.5 0 0 1 .61.61l-.354 1.42c-.12.427-.483.774-.943.888l-1.523.38a.5.5 0 0 0-.47-.47l-.38-1.523c.045.55.42 1 .962 1.11a8.25 8.25 0 0 0 5.27-5.27c.045-.55-.42-.996-.962-1.11l-1.524-.381a.5.5 0 0 0-.47-.47l-.38-1.523c.045-.182.008-.368-.1-.523l-.153-.229a.5.5 0 0 1-.07-.31l.07-1.018c.03-.44.32-.806.74-.95l1.42-.472c.473-.157.8-.553.8-.997V8.193c0-.444-.327-.84-.8-.997l-1.42-.472a1.25 1.25 0 0 0-.95-.03l-1.018.07a.5.5 0 0 1-.31.07l-.229-.153c-.155-.108-.34-.145-.523-.1L18.75 9.193Z" />
+    </svg>
 );
 
 export const TagIcon: React.FC<IconProps> = (props) => (
@@ -154,6 +155,7 @@ export const EyeIcon: React.FC<IconProps> = (props) => (
   </svg>
 );
 
+// FIX: Added RocketLaunchIcon to fix the compilation error in OrderManagement.tsx.
 export const RocketLaunchIcon: React.FC<IconProps> = (props) => (
   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
     <path strokeLinecap="round" strokeLinejoin="round" d="M15.59 14.37a6 6 0 0 1-5.84 7.38v-4.8m5.84-2.58a14.98 14.98 0 0 0 6.16-12.12A14.98 14.98 0 0 0 9.631 8.41m5.96 5.96a14.926 14.926 0 0 1-5.841 2.58m-.119-8.54a6 6 0 0 0-7.381 5.84h4.8m2.581-5.84a14.927 14.927 0 0 0-2.58 5.84m2.699 2.7c-.103.021-.207.041-.311.06a15.09 15.09 0 0 1-2.448-2.448 14.9 14.9 0 0 1 .06-.312m-2.24 2.39a4.493 4.493 0 0 0-1.757 4.306 4.493 4.493 0 0 0 4.306-1.758M16.5 9a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z" />

@@ -1,111 +1,112 @@
 import React, { useState } from 'react';
-import { SystemSettings, User } from '../types';
-import Button from './common/Button';
 import Input from './common/Input';
-import Avatar from './common/Avatar';
-import { ArrowRightOnRectangleIcon, ExclamationCircleIcon } from './Icons';
+import Button from './common/Button';
 
 interface LoginPageProps {
-  onLogin: (user: User) => void;
-  settings: SystemSettings;
-  users: User[];
+  onLogin: (user: string, pass: string) => boolean;
 }
 
-const LoginPage: React.FC<LoginPageProps> = ({ onLogin, settings, users }) => {
-  const [email, setEmail] = useState('admin@padaria.com');
-  const [password, setPassword] = useState('123456');
+const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-
-    const normalized = email.trim().toLowerCase();
-    const matchedUser = users.find(
-      (u) =>
-        u.email.toLowerCase() === normalized ||
-        (normalized === 'admin' && u.role === 'admin')
-    );
-
-    if (!matchedUser) {
-      setError('Usuário não encontrado. Verifique o e-mail informado.');
-      return;
+    const success = onLogin(username, password);
+    if (!success) {
+      setError('Usuário ou senha inválidos. Tente novamente.');
     }
-
-    if (password.trim().length < 3) {
-      setError('Informe sua senha de acesso.');
-      return;
-    }
-
-    onLogin(matchedUser);
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center p-4 sm:p-6">
-      <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-7 sm:p-8 shadow-sm">
-        <div className="flex flex-col items-center text-center mb-7">
-          <Avatar
-            src={settings.logoUrl}
-            name={settings.companyName}
-            size="xl"
-            className="mb-4 rounded-xl"
+    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 sm:p-6">
+      <div className="w-full max-w-4xl bg-white rounded-2xl border border-slate-200/90 shadow-lg overflow-hidden grid grid-cols-1 md:grid-cols-12 items-stretch animate-fade-in">
+        {/* Left Visual Panel */}
+        <div className="hidden md:block md:col-span-6 relative bg-slate-900 min-h-[480px]">
+          <img
+            src="/src/assets/images/bakery_login_hero_1796113617062.jpg"
+            alt="Balcão da padaria Engenho do Pão"
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover"
           />
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-            {settings.companyName}
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Acesse o painel de gestão operacional e fiscal
-          </p>
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent flex flex-col justify-end p-8">
+            <p className="text-xs font-medium text-orange-300 tracking-wide mb-1.5">
+              Engenho do Pão
+            </p>
+            <h2 className="text-2xl font-display font-semibold text-white leading-snug">
+              Gestão diária de produção, rotas e clientes em um só lugar.
+            </h2>
+          </div>
         </div>
 
-        {error && (
-          <div className="mb-5 p-3 rounded-lg bg-red-50 border border-red-200 flex items-start gap-2.5 text-sm text-red-700">
-            <ExclamationCircleIcon className="h-5 w-5 shrink-0 mt-0.5 text-red-600" />
-            <span>{error}</span>
+        {/* Right Form Panel */}
+        <div className="md:col-span-6 p-8 sm:p-10 flex flex-col justify-center">
+          <div className="flex items-center gap-3 mb-8">
+            <img
+              src="/src/assets/images/bakery_brand_logo_1796113616911.jpg"
+              alt="Logo Engenho do Pão"
+              referrerPolicy="no-referrer"
+              className="h-11 w-11 rounded-xl object-cover border border-slate-200"
+            />
+            <div>
+              <h1 className="text-lg font-display font-bold text-slate-900 leading-tight">
+                Engenho do Pão
+              </h1>
+              <p className="text-xs text-slate-500">
+                Sistema de Gestão de Padaria
+              </p>
+            </div>
           </div>
-        )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <Input
-            label="E-mail de acesso"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="admin@padaria.com"
-            required
-          />
-          <Input
-            label="Senha"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="••••••"
-            required
-          />
+          <div className="mb-6">
+            <h2 className="text-xl font-display font-semibold text-slate-900">
+              Acessar painel
+            </h2>
+            <p className="text-sm text-slate-500 mt-1">
+              Entre com suas credenciais para gerenciar pedidos e entregas.
+            </p>
+          </div>
 
-          <Button type="submit" className="w-full py-2.5 mt-2">
-            <ArrowRightOnRectangleIcon className="h-4 w-4" />
-            Entrar no Sistema
-          </Button>
-        </form>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <Input
+              label="Usuário"
+              name="username"
+              placeholder="Digite seu usuário"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+              autoComplete="username"
+            />
+            <Input
+              label="Senha"
+              name="password"
+              type="password"
+              placeholder="Digite sua senha"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              autoComplete="current-password"
+            />
 
-        <div className="mt-6 pt-5 border-t border-slate-100">
-          <p className="text-xs font-medium text-slate-500 mb-2">Contas disponíveis:</p>
-          <div className="flex flex-wrap gap-2">
-            {users.map((u) => (
-              <button
-                key={u.id}
-                type="button"
-                onClick={() => {
-                  setEmail(u.email);
-                  setPassword('123456');
-                  setError('');
-                }}
-                className="text-xs px-2.5 py-1 rounded-md bg-slate-100 hover:bg-orange-50 text-slate-700 hover:text-orange-700 border border-slate-200/80 transition-colors cursor-pointer"
+            {error && (
+              <div
+                role="alert"
+                className="bg-red-50 border border-red-200 px-3.5 py-2.5 rounded-lg"
               >
-                {u.name} ({u.role === 'admin' ? 'Admin' : 'Operador'})
-              </button>
-            ))}
+                <p className="text-xs font-medium text-red-700">{error}</p>
+              </div>
+            )}
+
+            <Button type="submit" className="w-full py-2.5 mt-2">
+              Entrar no sistema
+            </Button>
+          </form>
+
+          <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
+            <span>Acesso administrativo</span>
+            <span className="font-mono text-slate-500">admin / admin</span>
           </div>
         </div>
       </div>

@@ -1,395 +1,427 @@
-import React, { useState, useRef } from 'react';
-import { createPortal } from 'react-dom';
-import SignatureCanvas from 'react-signature-canvas';
+import React, { useState } from 'react';
 import {
   Company,
-  CompanyProductSetting,
   Order,
   OrderItem,
   Product,
+  CompanyProductSetting,
   RecurringOrderConfig,
 } from '../types';
-import Card from './common/Card';
 import Button from './common/Button';
-import {
-  getEffectiveOrderUnitPrice,
-  getProductGramsPerUnit,
-  getSettingPriceUnit,
-} from '../src/lib/pricing';
-import { getLocalDateString } from '../src/services/orderService';
 import {
   TrashIcon,
   XMarkIcon,
   PlusIcon,
   CheckCircleIcon,
   EyeIcon,
-  ShoppingBagIcon,
+  ClipboardDocumentListIcon,
+  CalendarDaysIcon,
 } from './Icons';
+import {
+  getEffectiveOrderUnitPrice,
+  getProductGramsPerUnit,
+  getSettingPriceUnit,
+} from '../src/lib/pricing';
 
-const ViewSignatureModal: React.FC<{
+const ViewSignatureModal = ({
+  sellerSignature,
+  sellerTime,
+  buyerSignature,
+  buyerTime,
+  onClose,
+}: {
   sellerSignature?: string;
   sellerTime?: string;
   buyerSignature?: string;
   buyerTime?: string;
   onClose: () => void;
-}> = ({ sellerSignature, sellerTime, buyerSignature, buyerTime, onClose }) =>
-  createPortal(
+}) => (
+  <div
+    className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4 backdrop-blur-xs animate-fade-in"
+    onClick={onClose}
+    role="dialog"
+    aria-modal="true"
+  >
     <div
-      className="fixed inset-0 z-[100] bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4"
-      onClick={onClose}
+      className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden"
+      onClick={(e) => e.stopPropagation()}
     >
-      <div
-        className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-2xl p-6 relative"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center">
+        <h3 className="text-base font-display font-semibold text-slate-900">
+          Assinaturas Coletadas
+        </h3>
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
         >
           <XMarkIcon className="h-5 w-5" />
         </button>
-        <h3 className="text-base font-bold text-slate-900 mb-4">
-          Assinaturas Coletadas
-        </h3>
+      </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {sellerSignature && (
-            <div className="space-y-1.5">
-              <h4 className="text-xs font-semibold text-slate-500 uppercase">
-                Vendedor
-              </h4>
-              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 flex flex-col items-center justify-center min-h-[120px]">
-                <img
-                  src={sellerSignature}
-                  alt="Assinatura Vendedor"
-                  className="max-h-24"
-                />
-                <p className="text-[11px] text-slate-500 mt-2">
-                  {sellerTime ? new Date(sellerTime).toLocaleString('pt-BR') : '-'}
-                </p>
-              </div>
+      <div className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {sellerSignature && (
+          <div className="space-y-1.5">
+            <h4 className="text-xs font-medium text-slate-600">Vendedor</h4>
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-col items-center justify-center min-h-[120px]">
+              <img src={sellerSignature} alt="Assinatura Vendedor" className="max-h-24" />
+              <p className="text-[11px] font-mono text-slate-500 mt-2">
+                {sellerTime ? new Date(sellerTime).toLocaleString('pt-BR') : '—'}
+              </p>
             </div>
-          )}
+          </div>
+        )}
 
-          {buyerSignature && (
-            <div className="space-y-1.5">
-              <h4 className="text-xs font-semibold text-slate-500 uppercase">
-                Comprador
-              </h4>
-              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 flex flex-col items-center justify-center min-h-[120px]">
-                <img
-                  src={buyerSignature}
-                  alt="Assinatura Comprador"
-                  className="max-h-24"
-                />
-                <p className="text-[11px] text-slate-500 mt-2">
-                  {buyerTime ? new Date(buyerTime).toLocaleString('pt-BR') : '-'}
-                </p>
-              </div>
+        {buyerSignature && (
+          <div className="space-y-1.5">
+            <h4 className="text-xs font-medium text-slate-600">Comprador</h4>
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-col items-center justify-center min-h-[120px]">
+              <img src={buyerSignature} alt="Assinatura Comprador" className="max-h-24" />
+              <p className="text-[11px] font-mono text-slate-500 mt-2">
+                {buyerTime ? new Date(buyerTime).toLocaleString('pt-BR') : '—'}
+              </p>
             </div>
-          )}
-        </div>
+          </div>
+        )}
+      </div>
 
-        <Button onClick={onClose} className="w-full mt-5">
+      <div className="px-6 py-4 border-t border-slate-100 flex justify-end">
+        <Button variant="secondary" onClick={onClose}>
           Fechar
         </Button>
       </div>
-    </div>,
-    document.body
-  );
+    </div>
+  </div>
+);
 
-const SignatureModal: React.FC<{
+const SignatureModal = ({
+  title,
+  onSave,
+  onClose,
+}: {
   title: string;
   onSave: (signature: string) => void;
   onClose: () => void;
-}> = ({ title, onSave, onClose }) => {
-  const sigRef = useRef<SignatureCanvas>(null);
+}) => {
+  const canvasRef = React.useRef<HTMLCanvasElement>(null);
+  const [isDrawing, setIsDrawing] = useState(false);
 
-  const handleSave = () => {
-    if (!sigRef.current || sigRef.current.isEmpty()) return;
-    onSave(sigRef.current.toDataURL('image/png'));
+  const getPos = (e: React.MouseEvent | React.TouchEvent) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    const clientX = 'touches' in e ? e.touches[0].clientX : (e as React.MouseEvent).clientX;
+    const clientY = 'touches' in e ? e.touches[0].clientY : (e as React.MouseEvent).clientY;
+    return { x: clientX - rect.left, y: clientY - rect.top };
   };
 
-  return createPortal(
+  const startDrawing = (e: React.MouseEvent | React.TouchEvent) => {
+    setIsDrawing(true);
+    const pos = getPos(e);
+    const ctx = canvasRef.current?.getContext('2d');
+    if (ctx) {
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y);
+    }
+  };
+
+  const draw = (e: React.MouseEvent | React.TouchEvent) => {
+    if (!isDrawing) return;
+    const pos = getPos(e);
+    canvasRef.current?.getContext('2d')?.lineTo(pos.x, pos.y);
+    canvasRef.current?.getContext('2d')?.stroke();
+  };
+
+  const save = () => {
+    const canvas = canvasRef.current;
+    if (canvas) onSave(canvas.toDataURL('image/png'));
+  };
+
+  return (
     <div
-      className="fixed inset-0 z-[100] bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4"
-      onClick={onClose}
+      className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4 backdrop-blur-xs animate-fade-in"
+      role="dialog"
+      aria-modal="true"
     >
-      <div
-        className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-2xl p-6"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="text-base font-bold text-slate-900">{title}</h3>
+      <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center">
+          <h3 className="text-base font-display font-semibold text-slate-900">{title}</h3>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
           >
             <XMarkIcon className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="border border-slate-200 rounded-xl bg-slate-50 mb-4 overflow-hidden">
-          <SignatureCanvas
-            ref={sigRef}
-            penColor="#0f172a"
-            canvasProps={{
-              width: 420,
-              height: 190,
-              className: 'w-full h-44 bg-white cursor-crosshair touch-none',
-            }}
-          />
+        <div className="p-6 space-y-4">
+          <div className="border border-slate-200 rounded-xl bg-slate-50 overflow-hidden">
+            <canvas
+              ref={canvasRef}
+              width={400}
+              height={180}
+              className="w-full h-44 cursor-crosshair touch-none bg-white"
+              onMouseDown={startDrawing}
+              onMouseMove={draw}
+              onMouseUp={() => setIsDrawing(false)}
+              onMouseLeave={() => setIsDrawing(false)}
+              onTouchStart={startDrawing}
+              onTouchMove={draw}
+              onTouchEnd={() => setIsDrawing(false)}
+            />
+          </div>
+          <p className="text-xs text-slate-400 text-center">
+            Desenhe a assinatura na área acima.
+          </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="px-6 py-4 border-t border-slate-100 flex justify-end gap-2.5">
           <Button
             type="button"
             variant="secondary"
-            onClick={() => sigRef.current?.clear()}
-            className="flex-1"
+            onClick={() => {
+              const c = canvasRef.current;
+              c?.getContext('2d')?.clearRect(0, 0, c.width, c.height);
+            }}
           >
             Limpar
           </Button>
-          <Button type="button" onClick={handleSave} className="flex-1">
+          <Button type="button" onClick={save}>
             Confirmar Assinatura
           </Button>
         </div>
       </div>
-    </div>,
-    document.body
+    </div>
   );
 };
 
-const AddOrderModal: React.FC<{
-  products: Product[];
-  companySettings: CompanyProductSetting[];
-  recurringOrders?: RecurringOrderConfig[];
-  onSave: (items: Omit<OrderItem, 'id'>[], date: string, period: 'morning' | 'afternoon') => void;
-  onClose: () => void;
-  isDoorSaleMode?: boolean;
-}> = ({
+const AddOrderModal = ({
   products,
   companySettings,
   recurringOrders,
   onSave,
   onClose,
   isDoorSaleMode,
+}: {
+  products: Product[];
+  companySettings: CompanyProductSetting[];
+  recurringOrders?: RecurringOrderConfig[];
+  onSave: (items: Omit<OrderItem, 'id'>[], date: string) => void;
+  onClose: () => void;
+  isDoorSaleMode?: boolean;
 }) => {
-  const [date, setDate] = useState(getLocalDateString(0));
-  const [period, setPeriod] = useState<'morning' | 'afternoon'>('morning');
-  const [items, setItems] = useState<{ productName: string; quantity: number }[]>([
-    { productName: '', quantity: 10 },
+  const [items, setItems] = useState<Omit<OrderItem, 'id' | 'price'>[]>([
+    { productName: '', quantity: 1 },
   ]);
+  const [orderDate, setOrderDate] = useState<string>(new Date().toISOString().split('T')[0]);
 
-  const validProducts = products.filter((p) => {
-    const setting = companySettings.find((s) => s.productId === p.id);
-    return setting?.buys && setting.price > 0;
-  });
+  const handleLoadPreferred = (period: 'morning' | 'afternoon') => {
+    if (recurringOrders) {
+      const selectedDate = new Date(orderDate + 'T12:00:00Z');
+      const dayOfWeek = selectedDate.getDay();
+      const config = recurringOrders.find((c) => {
+        if (c.period !== period) return false;
+        if (c.recurrence.type === 'daily') return true;
+        if (c.recurrence.type === 'weekdays') return dayOfWeek >= 1 && dayOfWeek <= 5;
+        if (c.recurrence.type === 'custom' && c.recurrence.daysOfWeek)
+          return c.recurrence.daysOfWeek.includes(dayOfWeek);
+        return false;
+      });
 
-  const getItemUnitPrice = (productName: string) => {
-    const product = products.find((p) => p.name === productName);
-    const setting = companySettings.find((s) => s.productId === product?.id);
-    return getEffectiveOrderUnitPrice(setting, product);
-  };
-
-  const handleLoadRecurring = (p: 'morning' | 'afternoon') => {
-    const found = recurringOrders?.find((r) => r.period === p);
-    if (found && found.items.length > 0) {
-      setPeriod(p);
-      setItems(found.items.map((it) => ({ productName: it.productName, quantity: it.quantity })));
+      if (config && config.items.length > 0) {
+        setItems(config.items.map((it) => ({ productName: it.productName, quantity: it.quantity })));
+      }
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const mapped: Omit<OrderItem, 'id'>[] = items
-      .filter((it) => it.productName !== '' && it.quantity > 0)
-      .map((it) => {
-        const product = products.find((p) => p.name === it.productName);
-        const setting = companySettings.find((s) => s.productId === product?.id);
-        const unitPrice = getEffectiveOrderUnitPrice(setting, product);
-        const priceUnit = getSettingPriceUnit(setting, product);
-        const grams = getProductGramsPerUnit(product);
+  const validProducts = products.filter((p) => {
+    const setting = companySettings.find((s) => s.productId === p.id);
+    return setting?.buys && setting?.price > 0;
+  });
 
-        return {
-          productName: it.productName,
-          quantity: it.quantity,
-          price: Number(unitPrice.toFixed(4)),
-          billedByWeight: priceUnit === 'KG',
-          kgPrice: priceUnit === 'KG' ? setting?.price || 0 : undefined,
-          gramsPerUnit: grams,
-        };
-      });
-
-    if (mapped.length === 0) return;
-    onSave(mapped, date, period);
+  const handleAddItem = () => setItems([...items, { productName: '', quantity: 1 }]);
+  const handleRemoveItem = (idx: number) => setItems(items.filter((_, i) => i !== idx));
+  const handleItemChange = (idx: number, field: string, value: any) => {
+    const updated = [...items];
+    if (field === 'quantity') {
+      if (value === '') {
+        (updated[idx] as any)[field] = NaN;
+      } else {
+        const val = Number(value);
+        (updated[idx] as any)[field] = isNaN(val) ? NaN : val;
+      }
+    } else {
+      (updated[idx] as any)[field] = value;
+    }
+    setItems(updated);
   };
 
-  const totalOrder = items.reduce(
-    (acc, it) => acc + it.quantity * getItemUnitPrice(it.productName),
-    0
-  );
+  const handleSave = () => {
+    const validItems = items.filter(
+      (it) => it.productName !== '' && !isNaN(it.quantity) && it.quantity > 0
+    );
+    if (validItems.length === 0) return;
 
-  return createPortal(
+    const itemsWithPrices = validItems.map((item) => {
+      const product = products.find((p) => p.name === item.productName);
+      const setting = companySettings.find((s) => s.productId === product?.id);
+      const priceUnit = getSettingPriceUnit(setting, product);
+      return {
+        ...item,
+        price: getEffectiveOrderUnitPrice(setting, product),
+        billedByWeight: priceUnit === 'KG',
+        kgPrice: priceUnit === 'KG' ? setting?.price || 0 : undefined,
+        gramsPerUnit: getProductGramsPerUnit(product),
+      };
+    });
+    onSave(itemsWithPrices, orderDate);
+  };
+
+  const calculateTotal = () => {
+    return items.reduce((acc, item) => {
+      if (isNaN(item.quantity)) return acc;
+      const product = products.find((p) => p.name === item.productName);
+      const setting = companySettings.find((s) => s.productId === product?.id);
+      return acc + item.quantity * getEffectiveOrderUnitPrice(setting, product);
+    }, 0);
+  };
+
+  return (
     <div
-      className="fixed inset-0 z-[100] bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4"
-      onClick={onClose}
+      className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4 backdrop-blur-xs animate-fade-in"
+      role="dialog"
+      aria-modal="true"
     >
-      <div
-        className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="text-base font-bold text-slate-900">
-            {isDoorSaleMode ? 'Novo Lançamento — Venda na Porta' : 'Novo Pedido'}
-          </h3>
+      <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center">
+          <div>
+            <h3 className="text-base font-display font-semibold text-slate-900">
+              {isDoorSaleMode ? 'Nova Venda na Porta' : 'Novo Pedido'}
+            </h3>
+            <p className="text-xs text-slate-500">Selecione a data e os itens do pedido</p>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
           >
             <XMarkIcon className="h-5 w-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Data
-              </label>
-              <input
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:border-orange-500"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Turno
-              </label>
-              <select
-                value={period}
-                onChange={(e) =>
-                  setPeriod(e.target.value as 'morning' | 'afternoon')
-                }
-                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:border-orange-500"
-              >
-                <option value="morning">Manhã</option>
-                <option value="afternoon">Tarde</option>
-              </select>
-            </div>
+        <div className="p-6 space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              Data do Pedido
+            </label>
+            <input
+              type="date"
+              value={orderDate}
+              onChange={(e) => setOrderDate(e.target.value)}
+              className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 outline-none focus:border-orange-500"
+            />
           </div>
 
           {validProducts.length === 0 ? (
-            <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700">
-              Este cliente não possui produtos com preços cadastrados na Tabela de Preços.
+            <div className="p-4 bg-red-50 border border-red-200 rounded-lg text-center">
+              <p className="text-xs font-medium text-red-700">
+                Este cliente não possui produtos com preços cadastrados.
+              </p>
             </div>
           ) : (
-            <>
-              <div className="space-y-2 max-h-60 overflow-y-auto">
-                {items.map((item, idx) => {
-                  const unitPrice = getItemUnitPrice(item.productName);
-                  return (
-                    <div
-                      key={idx}
-                      className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200/80"
+            <div className="space-y-2.5 max-h-[260px] overflow-y-auto">
+              {items.map((item, idx) => {
+                const product = products.find((p) => p.name === item.productName);
+                const setting = companySettings.find((s) => s.productId === product?.id);
+                const price = getEffectiveOrderUnitPrice(setting, product);
+
+                return (
+                  <div
+                    key={idx}
+                    className="flex gap-2 items-center bg-slate-50 p-2 rounded-lg border border-slate-200/70"
+                  >
+                    <select
+                      value={item.productName}
+                      onChange={(e) => handleItemChange(idx, 'productName', e.target.value)}
+                      className="flex-1 bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-sm text-slate-900 outline-none focus:border-orange-500"
                     >
-                      <select
-                        value={item.productName}
-                        onChange={(e) => {
-                          const copy = [...items];
-                          copy[idx].productName = e.target.value;
-                          setItems(copy);
-                        }}
-                        className="flex-1 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:border-orange-500"
-                      >
-                        <option value="">Selecione...</option>
-                        {validProducts.map((p) => (
-                          <option key={p.id} value={p.name}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </select>
-
-                      <input
-                        type="number"
-                        min={1}
-                        value={item.quantity}
-                        onChange={(e) => {
-                          const copy = [...items];
-                          copy[idx].quantity = Math.max(
-                            1,
-                            Number(e.target.value) || 1
-                          );
-                          setItems(copy);
-                        }}
-                        className="w-20 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-sm font-mono text-right outline-none focus:border-orange-500"
-                      />
-
-                      {!isDoorSaleMode && (
-                        <span className="w-24 text-right text-xs font-mono font-semibold text-slate-700">
-                          {(item.quantity * unitPrice).toLocaleString('pt-BR', {
+                      <option value="">Selecione...</option>
+                      {validProducts.map((p) => (
+                        <option key={p.id} value={p.name}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      value={isNaN(item.quantity) ? '' : item.quantity}
+                      placeholder="1"
+                      onChange={(e) => handleItemChange(idx, 'quantity', e.target.value)}
+                      className="w-16 bg-white border border-slate-200 rounded-lg px-2 py-2 font-mono tabular-nums text-center text-sm text-slate-900 outline-none focus:border-orange-500"
+                    />
+                    {!isDoorSaleMode && (
+                      <span className="w-20 text-right font-mono tabular-nums text-xs font-medium text-slate-700">
+                        {((isNaN(item.quantity) ? 0 : item.quantity) * price).toLocaleString(
+                          'pt-BR',
+                          {
                             style: 'currency',
                             currency: 'BRL',
-                          })}
-                        </span>
-                      )}
+                          }
+                        )}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveItem(idx)}
+                      className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                    >
+                      <TrashIcon className="h-4 w-4" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setItems(items.filter((_, i) => i !== idx))
-                        }
-                        className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
-                      >
-                        <TrashIcon className="h-4 w-4" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-
+          {validProducts.length > 0 && (
+            <>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    setItems([...items, { productName: '', quantity: 10 }])
-                  }
-                  className="px-3 py-1.5 text-xs font-medium text-orange-700 bg-orange-50 hover:bg-orange-100 rounded-lg cursor-pointer"
+                  onClick={handleAddItem}
+                  className="flex-1 py-2 border border-dashed border-slate-300 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-orange-600 transition-colors cursor-pointer"
                 >
-                  + Adicionar Item
+                  + Item
                 </button>
-                {recurringOrders?.some((r) => r.period === 'morning') && (
+                {recurringOrders?.some((c) => c.period === 'morning') && (
                   <button
                     type="button"
-                    onClick={() => handleLoadRecurring('morning')}
-                    className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                    onClick={() => handleLoadPreferred('morning')}
+                    className="px-3 py-2 bg-slate-100 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
                   >
-                    Carregar Recorrência Manhã
+                    Carregar Manhã
                   </button>
                 )}
-                {recurringOrders?.some((r) => r.period === 'afternoon') && (
+                {recurringOrders?.some((c) => c.period === 'afternoon') && (
                   <button
                     type="button"
-                    onClick={() => handleLoadRecurring('afternoon')}
-                    className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                    onClick={() => handleLoadPreferred('afternoon')}
+                    className="px-3 py-2 bg-slate-100 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
                   >
-                    Carregar Recorrência Tarde
+                    Carregar Tarde
                   </button>
                 )}
               </div>
 
               {!isDoorSaleMode && (
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase text-slate-600">
-                    Total do Pedido
-                  </span>
-                  <span className="text-base font-bold font-mono tabular-nums text-orange-600">
-                    {totalOrder.toLocaleString('pt-BR', {
+                <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 flex justify-between items-center">
+                  <span className="text-xs font-medium text-slate-600">Total do Pedido</span>
+                  <span className="text-base font-mono tabular-nums font-semibold text-slate-900">
+                    {calculateTotal().toLocaleString('pt-BR', {
                       style: 'currency',
                       currency: 'BRL',
                     })}
@@ -398,19 +430,16 @@ const AddOrderModal: React.FC<{
               )}
             </>
           )}
+        </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-            <Button type="button" variant="secondary" onClick={onClose}>
-              Cancelar
-            </Button>
-            {validProducts.length > 0 && (
-              <Button type="submit">Lançar Pedido</Button>
-            )}
-          </div>
-        </form>
+        <div className="px-6 py-4 border-t border-slate-100 flex justify-end gap-2.5">
+          <Button variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          {validProducts.length > 0 && <Button onClick={handleSave}>Lançar Pedido</Button>}
+        </div>
       </div>
-    </div>,
-    document.body
+    </div>
   );
 };
 
@@ -448,21 +477,77 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
   } | null>(null);
   const [viewingOrder, setViewingOrder] = useState<Order | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [startDate, setStartDate] = useState<string>('');
+  const [endDate, setEndDate] = useState<string>('');
 
-  const filteredCompanies = isDoorSaleMode
-    ? companies.filter((c) => c.doorSale)
-    : companies;
+  const getLocalDateString = (offsetDays = 0): string => {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
+  const now = new Date();
+  const formatDateParts = (d: Date): string => {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
+  const todayStr = getLocalDateString(0);
+  const last7Str = getLocalDateString(-6);
+  const last30Str = getLocalDateString(-29);
+  const monthStartStr = formatDateParts(new Date(now.getFullYear(), now.getMonth(), 1));
+  const monthEndStr = formatDateParts(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+
+  const activePreset =
+    !startDate && !endDate
+      ? 'all'
+      : startDate === todayStr && endDate === todayStr
+        ? 'today'
+        : startDate === last7Str && endDate === todayStr
+          ? '7d'
+          : startDate === monthStartStr && endDate === monthEndStr
+            ? 'month'
+            : startDate === last30Str && endDate === todayStr
+              ? '30d'
+              : 'custom';
+
+  const applyPreset = (preset: 'all' | 'today' | '7d' | 'month' | '30d') => {
+    if (preset === 'all') {
+      setStartDate('');
+      setEndDate('');
+    } else if (preset === 'today') {
+      setStartDate(todayStr);
+      setEndDate(todayStr);
+    } else if (preset === '7d') {
+      setStartDate(last7Str);
+      setEndDate(todayStr);
+    } else if (preset === 'month') {
+      setStartDate(monthStartStr);
+      setEndDate(monthEndStr);
+    } else if (preset === '30d') {
+      setStartDate(last30Str);
+      setEndDate(todayStr);
+    }
+  };
+
+  const showSuccess = (msg: string) => {
+    setSuccessMessage(msg);
+    setTimeout(() => setSuccessMessage(null), 3000);
+  };
 
   const handleCompanySelect = (id: string) => {
     const company = companies.find((c) => c.id === id);
     if (company && (isDoorSaleMode || isManualLaunchMode)) {
-      const hasValidProducts = company.productSettings?.some(
-        (s) => s.buys && s.price > 0
-      );
+      const hasValidProducts = company.productSettings?.some((s) => s.buys && s.price > 0);
       if (!hasValidProducts) {
-        setErrorMsg(
-          'Este cliente não possui produtos com valores cadastrados na Tabela de Preços.'
-        );
+        setErrorMsg('Este cliente não possui produtos com valores cadastrados para venda.');
         onSelectCompany('');
         return;
       }
@@ -471,270 +556,57 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
     onSelectCompany(id);
   };
 
-  const handleSaveOrder = (
-    items: Omit<OrderItem, 'id'>[],
-    date: string,
-    period: 'morning' | 'afternoon'
-  ) => {
+  const handleSaveOrder = (items: Omit<OrderItem, 'id'>[], date: string) => {
     if (items.length === 0) return;
     onAddOrder({
       date,
-      period,
-      items: items.map((it, idx) => ({
-        ...it,
-        id: `item-${Date.now()}-${idx}`,
-      })),
+      items: items.map((it) => ({ ...it, id: Math.random().toString() })),
       status: 'confirmed',
       isDoorSale: isDoorSaleMode,
     });
     setIsAdding(false);
+    showSuccess('Pedido lançado com sucesso.');
   };
 
-  const sortedOrders =
-    selectedCompany?.orders
-      .filter((o) => {
-        if (o.status !== 'confirmed') return false;
-        if (isDoorSaleMode) return o.isDoorSale === true;
-        if (isManualLaunchMode) return !o.isDoorSale;
-        return true;
-      })
-      .sort((a, b) => b.date.localeCompare(a.date)) || [];
+  const filteredCompanies = isDoorSaleMode
+    ? companies.filter((c) => c.doorSale)
+    : companies;
+
+  const baseOrders =
+    selectedCompany?.orders.filter((o) => {
+      if (o.status !== 'confirmed') return false;
+      if (isDoorSaleMode) return o.isDoorSale === true;
+      if (isManualLaunchMode) return !o.isDoorSale;
+      return true;
+    }) || [];
+
+  const sortedOrders = baseOrders
+    .filter((o) => {
+      const orderDate = o.date.split('T')[0];
+      if (startDate && orderDate < startDate) return false;
+      if (endDate && orderDate > endDate) return false;
+      return true;
+    })
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const filteredTotalValue = sortedOrders.reduce(
+    (sum, o) =>
+      sum + o.items.reduce((acc, it) => acc + it.quantity * (it.price || 0), 0),
+    0
+  );
 
   return (
-    <div className="space-y-5 animate-fade-in">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">
-            {isDoorSaleMode
-              ? 'Venda na Porta'
-              : isManualLaunchMode
-              ? 'Lançamento Manual'
-              : 'Histórico de Pedidos'}
-          </h2>
-          <p className="text-sm text-slate-500">
-            {isDoorSaleMode
-              ? 'Registre entregas na porta com coleta de assinatura do vendedor e comprador.'
-              : 'Consulte pedidos confirmados ou lance um novo pedido para o cliente.'}
-          </p>
-        </div>
-
-        {selectedCompany && (
-          <Button onClick={() => setIsAdding(true)}>
-            {isDoorSaleMode ? (
-              <ShoppingBagIcon className="h-4 w-4" />
-            ) : (
-              <PlusIcon className="h-4 w-4" />
-            )}
-            Lançar Pedido
-          </Button>
-        )}
-      </div>
-
-      <Card className="p-4">
-        <div className="max-w-md">
-          <label className="block text-xs font-medium text-slate-600 mb-1.5">
-            Selecionar Cliente
-          </label>
-          <select
-            value={selectedCompany?.id || ''}
-            onChange={(e) => handleCompanySelect(e.target.value)}
-            className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-900 outline-none focus:border-orange-500 cursor-pointer"
-          >
-            <option value="">-- Selecione um cliente --</option>
-            {filteredCompanies.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          {errorMsg && <p className="mt-1.5 text-xs text-red-600">{errorMsg}</p>}
-        </div>
-      </Card>
-
-      {selectedCompany ? (
-        sortedOrders.length > 0 ? (
-          <div className="space-y-3">
-            {sortedOrders.map((order) => {
-              const total = order.items.reduce(
-                (acc, it) => acc + it.quantity * (it.price || 0),
-                0
-              );
-
-              return (
-                <Card key={order.id} className="p-5">
-                  <div className="flex items-start justify-between gap-4 mb-3">
-                    <div>
-                      <p className="text-sm font-bold text-slate-900">
-                        {new Date(order.date + 'T12:00:00Z').toLocaleDateString(
-                          'pt-BR',
-                          { day: '2-digit', month: 'long', year: 'numeric' }
-                        )}
-                      </p>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        {order.period === 'afternoon' ? 'Turno da Tarde' : 'Turno da Manhã'}
-                        {order.isDoorSale ? ' · Venda na Porta' : ''}
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onDeleteOrder(order.id)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
-                      title="Excluir pedido"
-                    >
-                      <TrashIcon className="h-4 w-4" />
-                    </button>
-                  </div>
-
-                  <div className="flex flex-col md:flex-row gap-4">
-                    <div className="flex-1 bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 space-y-2">
-                      {order.items.map((it, idx) => (
-                        <div
-                          key={idx}
-                          className="flex items-center justify-between text-sm"
-                        >
-                          <div>
-                            <span className="font-medium text-slate-900">
-                              {it.productName}
-                            </span>
-                            <span className="ml-2 text-xs text-slate-500 font-mono">
-                              {it.quantity} un
-                              {!isDoorSaleMode &&
-                                (it.billedByWeight && it.kgPrice
-                                  ? ` (${(((it.quantity * (it.gramsPerUnit || 50)) / 1000)).toFixed(3)} kg × ${it.kgPrice.toLocaleString('pt-BR', {
-                                      style: 'currency',
-                                      currency: 'BRL',
-                                    })}/kg)`
-                                  : ` × ${(it.price || 0).toLocaleString('pt-BR', {
-                                      style: 'currency',
-                                      currency: 'BRL',
-                                    })}`)}
-                            </span>
-                          </div>
-                          {!isDoorSaleMode && (
-                            <span className="font-mono font-semibold text-slate-900">
-                              {(it.quantity * (it.price || 0)).toLocaleString(
-                                'pt-BR',
-                                { style: 'currency', currency: 'BRL' }
-                              )}
-                            </span>
-                          )}
-                        </div>
-                      ))}
-
-                      {!isDoorSaleMode && (
-                        <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-sm font-bold">
-                          <span className="text-slate-700">Total do Pedido</span>
-                          <span className="font-mono text-orange-600">
-                            {total.toLocaleString('pt-BR', {
-                              style: 'currency',
-                              currency: 'BRL',
-                            })}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    {isDoorSaleMode && (
-                      <div className="w-full md:w-64 space-y-2">
-                        {(
-                          [
-                            {
-                              type: 'seller' as const,
-                              label: 'Vendedor',
-                              sig: order.sellerSignature,
-                              time: order.sellerSignatureTime,
-                            },
-                            {
-                              type: 'buyer' as const,
-                              label: 'Comprador',
-                              sig: order.buyerSignature,
-                              time: order.buyerSignatureTime,
-                            },
-                          ] as const
-                        ).map((slot) => (
-                          <div
-                            key={slot.type}
-                            className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-200"
-                          >
-                            <div>
-                              <p className="text-xs font-semibold text-slate-700">
-                                {slot.label}
-                              </p>
-                              {slot.sig ? (
-                                <p className="text-[11px] text-emerald-700 flex items-center gap-1 mt-0.5">
-                                  <CheckCircleIcon className="h-3.5 w-3.5" />
-                                  {slot.time
-                                    ? new Date(slot.time).toLocaleTimeString('pt-BR', {
-                                        hour: '2-digit',
-                                        minute: '2-digit',
-                                      })
-                                    : 'Assinado'}
-                                </p>
-                              ) : (
-                                <p className="text-[11px] text-slate-400 mt-0.5">
-                                  Pendente
-                                </p>
-                              )}
-                            </div>
-
-                            {!slot.sig ? (
-                              <Button
-                                className="px-2.5 py-1 text-xs"
-                                onClick={() =>
-                                  setSigCollection({
-                                    orderId: order.id,
-                                    type: slot.type,
-                                  })
-                                }
-                              >
-                                Assinar
-                              </Button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setViewingOrder(order)}
-                                className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer"
-                                title="Visualizar assinatura"
-                              >
-                                <EyeIcon className="h-4 w-4" />
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </Card>
-              );
-            })}
-          </div>
-        ) : (
-          <Card className="p-10 text-center">
-            <p className="text-sm text-slate-500">
-              Nenhum pedido confirmado encontrado para este cliente.
-            </p>
-          </Card>
-        )
-      ) : (
-        <Card className="p-12 text-center border-dashed">
-          <p className="text-sm text-slate-400">
-            Selecione um cliente acima para visualizar ou lançar pedidos.
-          </p>
-        </Card>
-      )}
-
-      {isAdding && selectedCompany && (
+    <div className="space-y-6 animate-fade-in">
+      {isAdding && (
         <AddOrderModal
           products={products}
-          companySettings={selectedCompany.productSettings || []}
-          recurringOrders={selectedCompany.recurringOrders}
+          companySettings={selectedCompany?.productSettings || []}
+          recurringOrders={selectedCompany?.recurringOrders}
           onSave={handleSaveOrder}
           onClose={() => setIsAdding(false)}
           isDoorSaleMode={isDoorSaleMode}
         />
       )}
-
       {sigCollection && (
         <SignatureModal
           title={
@@ -743,17 +615,12 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
               : 'Assinatura do Comprador'
           }
           onSave={(sig) => {
-            onUpdateOrderSignature?.(
-              sigCollection.orderId,
-              sig,
-              sigCollection.type
-            );
+            onUpdateOrderSignature?.(sigCollection.orderId, sig, sigCollection.type);
             setSigCollection(null);
           }}
           onClose={() => setSigCollection(null)}
         />
       )}
-
       {viewingOrder && (
         <ViewSignatureModal
           sellerSignature={viewingOrder.sellerSignature}
@@ -762,6 +629,411 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
           buyerTime={viewingOrder.buyerSignatureTime}
           onClose={() => setViewingOrder(null)}
         />
+      )}
+
+      {/* Unified Toolbar & Filters */}
+      <div className="bg-white border border-slate-200/80 rounded-xl p-4 space-y-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+          <div className="sm:col-span-2 lg:col-span-6">
+            <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              {isDoorSaleMode ? 'Cliente (Venda na Porta)' : 'Selecionar Cliente'}
+            </label>
+            <select
+              value={selectedCompany?.id || ''}
+              onChange={(e) => handleCompanySelect(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15 cursor-pointer"
+            >
+              <option value="" disabled>
+                Selecione um cliente...
+              </option>
+              {filteredCompanies.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lg:col-span-3">
+            <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              Data Inicial
+            </label>
+            <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2 focus-within:border-orange-500 focus-within:ring-2 focus-within:ring-orange-500/15">
+              <CalendarDaysIcon className="h-4 w-4 text-slate-400 shrink-0" />
+              <input
+                type="date"
+                value={startDate}
+                max={endDate || undefined}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="w-full bg-transparent text-sm text-slate-900 outline-none cursor-pointer"
+              />
+            </div>
+          </div>
+
+          <div className="lg:col-span-3">
+            <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              Data Final
+            </label>
+            <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2 focus-within:border-orange-500 focus-within:ring-2 focus-within:ring-orange-500/15">
+              <CalendarDaysIcon className="h-4 w-4 text-slate-400 shrink-0" />
+              <input
+                type="date"
+                value={endDate}
+                min={startDate || undefined}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="w-full bg-transparent text-sm text-slate-900 outline-none cursor-pointer"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'all', label: 'Todo período' },
+                { id: 'today', label: 'Hoje' },
+                { id: '7d', label: 'Últimos 7 dias' },
+                { id: 'month', label: 'Este mês' },
+                { id: '30d', label: 'Últimos 30 dias' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => applyPreset(opt.id)}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  activePreset === opt.id
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 hover:text-slate-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+
+            {(startDate || endDate) && (
+              <button
+                type="button"
+                onClick={() => applyPreset('all')}
+                className="px-2 py-1 rounded-md text-xs font-medium text-orange-600 hover:bg-orange-50 transition-colors cursor-pointer"
+              >
+                Limpar datas
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 justify-between sm:justify-end">
+            {selectedCompany && (
+              <div className="text-xs text-slate-500 font-mono tabular-nums">
+                <span>{sortedOrders.length} pedido(s)</span>
+                {!isDoorSaleMode && (
+                  <>
+                    <span aria-hidden="true" className="mx-1.5">·</span>
+                    <span className="font-semibold text-slate-800">
+                      {filteredTotalValue.toLocaleString('pt-BR', {
+                        style: 'currency',
+                        currency: 'BRL',
+                      })}
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
+
+            {(isDoorSaleMode || isManualLaunchMode) && selectedCompany && (
+              <Button onClick={() => setIsAdding(true)}>
+                <PlusIcon className="h-4 w-4" />
+                {isDoorSaleMode ? 'Nova Venda na Porta' : 'Lançar Pedido'}
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-2.5 rounded-lg text-xs font-medium">
+          {errorMsg}
+        </div>
+      )}
+
+      {successMessage && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-2.5 rounded-lg text-xs font-medium flex items-center gap-2">
+          <CheckCircleIcon className="h-4 w-4 shrink-0" />
+          <span>{successMessage}</span>
+        </div>
+      )}
+
+      {/* Orders List */}
+      {selectedCompany ? (
+        sortedOrders.length > 0 ? (
+          <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden divide-y divide-slate-100">
+            {sortedOrders.map((order) => {
+              const isExpanded = expandedOrderId === order.id;
+              const totalOrder = order.items.reduce(
+                (acc, it) => acc + it.quantity * (it.price || 0),
+                0
+              );
+
+              return (
+                <div key={order.id}>
+                  <div
+                    onClick={() => setExpandedOrderId(isExpanded ? null : order.id)}
+                    className={`px-5 py-3.5 flex justify-between items-center cursor-pointer hover:bg-slate-50/80 transition-colors ${
+                      isExpanded ? 'bg-slate-50/60' : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-4 min-w-0">
+                      <span className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
+                        {new Date(order.date + 'T12:00:00Z').toLocaleDateString('pt-BR', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
+                      </span>
+                      <span className="text-xs text-slate-500">
+                        {order.items.length} item(ns)
+                        {order.isDoorSale ? ' · Venda na Porta' : ''}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-4">
+                      {!isDoorSaleMode && (
+                        <span className="text-sm font-mono tabular-nums font-semibold text-slate-900">
+                          {totalOrder.toLocaleString('pt-BR', {
+                            style: 'currency',
+                            currency: 'BRL',
+                          })}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteOrder(order.id);
+                        }}
+                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                        title="Excluir pedido"
+                      >
+                        <TrashIcon className="h-4 w-4" />
+                      </button>
+                      <svg
+                        className={`w-4 h-4 text-slate-400 transition-transform duration-150 ${
+                          isExpanded ? 'rotate-180' : ''
+                        }`}
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={2}
+                          d="M19 9l-7 7-7-7"
+                        />
+                      </svg>
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="px-5 py-4 bg-slate-50/50 border-t border-slate-100">
+                      <div className="flex flex-col md:flex-row gap-4 items-start">
+                        <div className="flex-1 w-full bg-white rounded-lg border border-slate-200/80 divide-y divide-slate-100">
+                          {order.items.map((it, idx) => {
+                            const prod = products.find((p) => p.name === it.productName);
+                            const setting = prod
+                              ? selectedCompany?.productSettings?.find((s) => s.productId === prod.id)
+                              : undefined;
+                            const isByWeight =
+                              it.billedByWeight !== undefined
+                                ? it.billedByWeight
+                                : getSettingPriceUnit(setting, prod) === 'KG';
+                            const grams = it.gramsPerUnit || getProductGramsPerUnit(prod);
+                            const totalKg = (it.quantity * grams) / 1000;
+                            const displayPrice =
+                              isByWeight && it.kgPrice && it.kgPrice > 0
+                                ? it.kgPrice
+                                : it.price || 0;
+
+                            return (
+                              <div
+                                key={idx}
+                                className="px-4 py-2.5 flex justify-between items-center text-sm"
+                              >
+                                <div className="flex items-center gap-2.5">
+                                  <span className="font-mono tabular-nums font-semibold text-slate-900">
+                                    {it.quantity}x
+                                  </span>
+                                  <span className="font-medium text-slate-800">
+                                    {it.productName}
+                                  </span>
+                                  {!isDoorSaleMode && (
+                                    <span className="text-xs font-mono tabular-nums text-slate-400">
+                                      {isByWeight ? (
+                                        <>
+                                          (
+                                          {totalKg.toLocaleString('pt-BR', {
+                                            minimumFractionDigits: 3,
+                                            maximumFractionDigits: 3,
+                                          })}{' '}
+                                          kg ·{' '}
+                                          {displayPrice.toLocaleString('pt-BR', {
+                                            style: 'currency',
+                                            currency: 'BRL',
+                                          })}
+                                          /kg)
+                                        </>
+                                      ) : (
+                                        <>
+                                          (
+                                          {displayPrice.toLocaleString('pt-BR', {
+                                            style: 'currency',
+                                            currency: 'BRL',
+                                          })}
+                                          /un)
+                                        </>
+                                      )}
+                                    </span>
+                                  )}
+                                </div>
+                                {!isDoorSaleMode && (
+                                  <span className="font-mono tabular-nums font-medium text-slate-900">
+                                    {(it.quantity * (it.price || 0)).toLocaleString('pt-BR', {
+                                      style: 'currency',
+                                      currency: 'BRL',
+                                    })}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {isDoorSaleMode && (
+                          <div className="w-full md:w-64 space-y-2.5">
+                            <div className="flex items-center justify-between bg-white p-3 rounded-lg border border-slate-200/80">
+                              <div>
+                                <p className="text-xs font-medium text-slate-700">Vendedor</p>
+                                {order.sellerSignature ? (
+                                  <p className="text-[11px] font-mono text-emerald-700 flex items-center gap-1 mt-0.5">
+                                    <CheckCircleIcon className="h-3.5 w-3.5" />
+                                    {new Date(order.sellerSignatureTime!).toLocaleTimeString(
+                                      'pt-BR',
+                                      { hour: '2-digit', minute: '2-digit' }
+                                    )}
+                                  </p>
+                                ) : (
+                                  <p className="text-[11px] text-slate-400 mt-0.5">Pendente</p>
+                                )}
+                              </div>
+                              {!order.sellerSignature ? (
+                                <Button
+                                  variant="primary"
+                                  className="px-3 py-1.5 text-xs"
+                                  onClick={() =>
+                                    setSigCollection({ orderId: order.id, type: 'seller' })
+                                  }
+                                >
+                                  Assinar
+                                </Button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setViewingOrder(order)}
+                                  className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                  title="Visualizar assinatura"
+                                >
+                                  <EyeIcon className="h-4 w-4" />
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="flex items-center justify-between bg-white p-3 rounded-lg border border-slate-200/80">
+                              <div>
+                                <p className="text-xs font-medium text-slate-700">Comprador</p>
+                                {order.buyerSignature ? (
+                                  <p className="text-[11px] font-mono text-emerald-700 flex items-center gap-1 mt-0.5">
+                                    <CheckCircleIcon className="h-3.5 w-3.5" />
+                                    {new Date(order.buyerSignatureTime!).toLocaleTimeString(
+                                      'pt-BR',
+                                      { hour: '2-digit', minute: '2-digit' }
+                                    )}
+                                  </p>
+                                ) : (
+                                  <p className="text-[11px] text-slate-400 mt-0.5">Pendente</p>
+                                )}
+                              </div>
+                              {!order.buyerSignature ? (
+                                <Button
+                                  variant="primary"
+                                  className="px-3 py-1.5 text-xs"
+                                  onClick={() =>
+                                    setSigCollection({ orderId: order.id, type: 'buyer' })
+                                  }
+                                >
+                                  Assinar
+                                </Button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setViewingOrder(order)}
+                                  className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                  title="Visualizar assinatura"
+                                >
+                                  <EyeIcon className="h-4 w-4" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="text-center py-16 bg-white border border-dashed border-slate-200 rounded-xl">
+            <ClipboardDocumentListIcon className="h-9 w-9 text-slate-300 mx-auto mb-3" />
+            <h3 className="text-sm font-semibold text-slate-900">
+              {baseOrders.length > 0 && (startDate || endDate)
+                ? 'Nenhum pedido encontrado neste período'
+                : 'Nenhum pedido registrado'}
+            </h3>
+            <p className="text-xs text-slate-500 mt-1">
+              {baseOrders.length > 0 && (startDate || endDate)
+                ? 'Ajuste as datas selecionadas ou limpe o filtro para visualizar todo o histórico.'
+                : isDoorSaleMode
+                  ? 'Lance a primeira venda na porta para este cliente.'
+                  : 'Os pedidos confirmados deste cliente aparecerão aqui.'}
+            </p>
+            {baseOrders.length > 0 && (startDate || endDate) ? (
+              <div className="mt-4">
+                <Button variant="secondary" onClick={() => applyPreset('all')}>
+                  Limpar Filtro de Data
+                </Button>
+              </div>
+            ) : (
+              (isDoorSaleMode || isManualLaunchMode) && (
+                <div className="mt-4">
+                  <Button onClick={() => setIsAdding(true)}>
+                    <PlusIcon className="h-4 w-4" />
+                    Lançar Pedido
+                  </Button>
+                </div>
+              )
+            )}
+          </div>
+        )
+      ) : (
+        <div className="text-center py-16 bg-white border border-dashed border-slate-200 rounded-xl">
+          <ClipboardDocumentListIcon className="h-9 w-9 text-slate-300 mx-auto mb-3" />
+          <h3 className="text-sm font-semibold text-slate-900">Selecione um cliente</h3>
+          <p className="text-xs text-slate-500 mt-1">
+            Escolha um cliente no seletor acima para visualizar ou lançar pedidos.
+          </p>
+        </div>
       )}
     </div>
   );
