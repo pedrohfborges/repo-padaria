@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { OrderItem, Product } from '../types';
 import Button from './common/Button';
 import {
@@ -78,13 +79,17 @@ const RecurringOrderModal: React.FC<RecurringOrderModalProps> = ({
     { id: 'custom', label: 'Personalizar', icon: <Cog6ToothIcon className="h-4 w-4" /> },
   ];
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4 backdrop-blur-xs animate-fade-in"
+      className="fixed inset-0 bg-slate-900/50 z-[100] flex items-center justify-center p-4 backdrop-blur-[2px] animate-fade-in"
       role="dialog"
       aria-modal="true"
+      onClick={onClose}
     >
-      <div className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div
+        className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
           <div>
             <h3 className="text-base font-display font-semibold text-slate-900">
@@ -224,7 +229,8 @@ const RecurringOrderModal: React.FC<RecurringOrderModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

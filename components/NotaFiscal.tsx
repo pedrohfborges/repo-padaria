@@ -51,6 +51,7 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
     if (!selectedCompany) return [];
     return selectedCompany.orders
       .filter((o) => {
+        if (o.isBalancePaymentOnly) return false;
         const d = o.date.split('T')[0];
         return d >= startDate && d <= endDate && o.status === 'confirmed';
       })

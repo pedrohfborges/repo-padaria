@@ -88,7 +88,7 @@ const Reports: React.FC<ReportsProps> = ({
       let compUnits = 0;
 
       company.orders.forEach((order) => {
-        if (order.status !== 'confirmed') return;
+        if (order.status !== 'confirmed' || order.isBalancePaymentOnly) return;
         const orderDate = order.date.split('T')[0];
         if (startDateStr && orderDate < startDateStr) return;
         if (endDateStr && orderDate > endDateStr) return;

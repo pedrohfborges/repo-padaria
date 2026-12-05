@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { flushSync } from 'react-dom';
-import { Company, Order, OrderItem, Product, SystemSettings } from '../types';
+import { createPortal, flushSync } from 'react-dom';
+import { Company, IngredientUnit, Order, OrderItem, Product, Recipe, SystemSettings } from '../types';
 import Button from './common/Button';
 import Avatar from './common/Avatar';
+import SaveSuccessPopup from './common/SaveSuccessPopup';
 import {
   getProductionOrdersForDate,
   getSkippedProductionDrafts,
@@ -25,6 +26,7 @@ import {
   SunIcon,
   MoonIcon,
   PrinterIcon,
+  BookOpenIcon,
 } from './Icons';
 
 const EditOrderModal = ({ order, products, onSave, onClose }: any) => {
@@ -61,13 +63,17 @@ const EditOrderModal = ({ order, products, onSave, onClose }: any) => {
     onClose();
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4 backdrop-blur-xs animate-fade-in"
+      className="fixed inset-0 bg-slate-900/50 z-[100] flex items-center justify-center p-4 backdrop-blur-[2px] animate-fade-in"
       role="dialog"
       aria-modal="true"
+      onClick={onClose}
     >
-      <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden">
+      <div
+        className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="px-5 py-4 border-b border-slate-100 flex justify-between items-center">
           <div className="flex items-center gap-3 min-w-0">
             <Avatar src={order.company.logoUrl} name={order.company.name} size="sm" />
@@ -138,7 +144,8 @@ const EditOrderModal = ({ order, products, onSave, onClose }: any) => {
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -232,13 +239,17 @@ const LaunchAdHocOrderModal = ({
     }, 0);
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4 backdrop-blur-xs animate-fade-in"
+      className="fixed inset-0 bg-slate-900/50 z-[100] flex items-center justify-center p-4 backdrop-blur-[2px] animate-fade-in"
       role="dialog"
       aria-modal="true"
+      onClick={onClose}
     >
-      <div className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden text-left">
+      <div
+        className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden text-left"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center">
           <div>
             <h3 className="text-base font-display font-semibold text-slate-900">
@@ -407,13 +418,49 @@ const LaunchAdHocOrderModal = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
+};
+
+interface RecipePrintEntry {
+  productName: string;
+  totalQuantity: number;
+  yieldQuantity: number;
+  batchYield: number;
+  ingredients: {
+    id: string;
+    name: string;
+    quantity: number;
+    unit: IngredientUnit;
+  }[];
+  notes?: string;
+}
+
+type ProductionPrintJob =
+  | { type: 'receipts'; items: any[]; id: number }
+  | {
+      type: 'recipes';
+      id: number;
+      date: string;
+      period: 'morning' | 'afternoon';
+      entries: RecipePrintEntry[];
+    };
+
+const formatCalculatedIngredientQty = (qty: number): string => {
+  if (!Number.isFinite(qty) || qty <= 0) return '0';
+  const rounded2 = Math.round(qty * 100) / 100;
+  const finalVal = rounded2 > 0 ? rounded2 : Math.round(qty * 1000) / 1000;
+  return finalVal.toLocaleString('pt-BR', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: rounded2 > 0 ? 2 : 3,
+  });
 };
 
 interface ScheduledConfirmationProps {
   companies: Company[];
   products: Product[];
+  recipes?: Recipe[];
   settings?: SystemSettings;
   onConfirmAllQueue: (data: { drafts: any[]; existing: any[] }) => void;
   onDeleteOrder: (orderId: string, companyId: string) => void;
@@ -424,6 +471,7 @@ interface ScheduledConfirmationProps {
 const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
   companies,
   products,
+  recipes = [],
   settings,
   onConfirmAllQueue,
   onDeleteOrder,
@@ -431,7 +479,8 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
   period,
 }) => {
   const [editingItem, setEditingItem] = useState<any | null>(null);
-  const [printJob, setPrintJob] = useState<{ items: any[]; id: number } | null>(null);
+  const [printJob, setPrintJob] = useState<ProductionPrintJob | null>(null);
+  const [recipePrintNotice, setRecipePrintNotice] = useState<string | null>(null);
   const [isAddingAdHoc, setIsAddingAdHoc] = useState(false);
   const [adHocDefaults, setAdHocDefaults] = useState<{
     date: string;
@@ -600,16 +649,165 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
     onConfirmAllQueue({ drafts, existing });
   };
 
+  const consolidatePrintItems = (itemsToPrint: any[]) => {
+    const groupedMap = new Map<
+      string,
+      {
+        company: Company;
+        order: {
+          id: string;
+          date: string;
+          period?: 'morning' | 'afternoon';
+          items: { productName: string; quantity: number }[];
+        };
+      }
+    >();
+
+    itemsToPrint.forEach((item) => {
+      const normalizedCompanyName = item.company.name.trim().toLowerCase();
+      const groupKey = `${normalizedCompanyName}__${item.order.date}__${item.order.period || ''}`;
+      const existing = groupedMap.get(groupKey);
+
+      if (!existing) {
+        const mergedProducts: { productName: string; quantity: number }[] = [];
+        item.order.items.forEach((it: any) => {
+          const found = mergedProducts.find((p) => p.productName === it.productName);
+          if (found) {
+            found.quantity += it.quantity;
+          } else {
+            mergedProducts.push({
+              productName: it.productName,
+              quantity: it.quantity,
+            });
+          }
+        });
+
+        groupedMap.set(groupKey, {
+          company: item.company,
+          order: {
+            id: groupKey,
+            date: item.order.date,
+            period: item.order.period,
+            items: mergedProducts,
+          },
+        });
+      } else {
+        item.order.items.forEach((it: any) => {
+          const found = existing.order.items.find((p) => p.productName === it.productName);
+          if (found) {
+            found.quantity += it.quantity;
+          } else {
+            existing.order.items.push({
+              productName: it.productName,
+              quantity: it.quantity,
+            });
+          }
+        });
+      }
+    });
+
+    return Array.from(groupedMap.values());
+  };
+
   const triggerPrint = (itemsToPrint: any[]) => {
     if (itemsToPrint.length === 0) return;
+    const consolidatedItems = consolidatePrintItems(itemsToPrint);
     flushSync(() => {
       setPrintJob({
+        type: 'receipts',
         id: Date.now(),
-        items: itemsToPrint.map((item) => ({
-          company: item.company,
-          order: item.order,
-          isDraft: item.isDraft,
-        })),
+        items: consolidatedItems,
+      });
+    });
+    window.focus();
+    window.print();
+  };
+
+  const handlePrintDailyRecipes = () => {
+    if (selectedDateAll.length === 0) return;
+
+    const totalsByProduct = new Map<string, number>();
+    selectedDateAll.forEach((item) => {
+      item.order.items.forEach((it: any) => {
+        const name = (it.productName || '').trim();
+        if (!name || !it.quantity || it.quantity <= 0) return;
+        totalsByProduct.set(name, (totalsByProduct.get(name) || 0) + it.quantity);
+      });
+    });
+
+    const normalizeName = (s: string) =>
+      s
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim()
+        .toLowerCase();
+
+    const entries: RecipePrintEntry[] = [];
+
+    totalsByProduct.forEach((totalQuantity, productName) => {
+      const matchedProduct = products.find(
+        (p) => normalizeName(p.name) === normalizeName(productName)
+      );
+      const matchedRecipe = recipes.find(
+        (r) =>
+          (matchedProduct && r.productId === matchedProduct.id) ||
+          normalizeName(r.productName) === normalizeName(productName)
+      );
+
+      if (!matchedRecipe || !matchedRecipe.yieldQuantity || matchedRecipe.yieldQuantity <= 0) {
+        return;
+      }
+
+      const rawFactor = totalQuantity / matchedRecipe.yieldQuantity;
+      const isFlourKg = (ing: { name: string; unit: IngredientUnit }) =>
+        ing.unit === 'kg' && normalizeName(ing.name).includes('farinha');
+
+      const primaryFlour = matchedRecipe.ingredients.find(
+        (ing) => isFlourKg(ing) && ing.quantity > 0
+      );
+
+      let effectiveFactor = rawFactor;
+      if (primaryFlour) {
+        const rawFlourQty = primaryFlour.quantity * rawFactor;
+        const roundedFlourKg = Math.ceil(rawFlourQty - 1e-9);
+        effectiveFactor = roundedFlourKg / primaryFlour.quantity;
+      }
+
+      entries.push({
+        productName: matchedProduct?.name || matchedRecipe.productName || productName,
+        totalQuantity,
+        yieldQuantity: matchedRecipe.yieldQuantity,
+        batchYield: Math.round(matchedRecipe.yieldQuantity * effectiveFactor),
+        ingredients: matchedRecipe.ingredients.map((ing) => {
+          const scaledQty = ing.quantity * effectiveFactor;
+          const finalQty = isFlourKg(ing) ? Math.ceil(scaledQty - 1e-9) : scaledQty;
+          return {
+            id: ing.id,
+            name: ing.name,
+            quantity: finalQty,
+            unit: ing.unit,
+          };
+        }),
+        notes: matchedRecipe.notes,
+      });
+    });
+
+    if (entries.length === 0) {
+      setRecipePrintNotice(
+        'Nenhum produto deste turno possui receita cadastrada. Cadastre as receitas na aba Receitas.'
+      );
+      return;
+    }
+
+    entries.sort((a, b) => a.productName.localeCompare(b.productName));
+
+    flushSync(() => {
+      setPrintJob({
+        type: 'recipes',
+        id: Date.now(),
+        date: selectedDate,
+        period: selectedPeriod,
+        entries,
       });
     });
     window.focus();
@@ -617,7 +815,15 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
   };
 
   const handlePrintIndividual = (item: any) => {
-    triggerPrint([item]);
+    const normalizedName = item.company.name.trim().toLowerCase();
+    const sameClientItems = selectedDateAll.filter(
+      (x) =>
+        (x.company.id === item.company.id ||
+          x.company.name.trim().toLowerCase() === normalizedName) &&
+        x.order.date === item.order.date &&
+        x.order.period === item.order.period
+    );
+    triggerPrint(sameClientItems.length > 0 ? sameClientItems : [item]);
   };
 
   const handlePrintColumn = (columnItems: any[]) => {
@@ -696,6 +902,13 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
   return (
     <>
       <div className="space-y-6 animate-fade-in no-print">
+        <SaveSuccessPopup
+          variant="error"
+          title="Receita não encontrada"
+          message={recipePrintNotice}
+          onClose={() => setRecipePrintNotice(null)}
+        />
+
         {editingItem && (
           <EditOrderModal
             order={editingItem}
@@ -747,6 +960,17 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
               >
                 <PlusIcon className="h-4 w-4 shrink-0" />
                 Adicionar Pedido
+              </Button>
+
+              <Button
+                variant="secondary"
+                className="px-3 py-2 text-xs whitespace-nowrap shrink-0"
+                onClick={handlePrintDailyRecipes}
+                disabled={totalCount === 0}
+                title="Imprimir receita calculada para a produção deste turno"
+              >
+                <BookOpenIcon className="h-4 w-4 shrink-0" />
+                Imprimir Receita
               </Button>
 
               <Button
@@ -1018,13 +1242,157 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
               background: #ffffff !important;
               box-sizing: border-box !important;
             }
+            .print-recipe-grid {
+              display: flex !important;
+              flex-wrap: wrap !important;
+              justify-content: space-between !important;
+              align-items: flex-start !important;
+              width: 100% !important;
+            }
+            .print-recipe-card {
+              break-inside: avoid !important;
+              page-break-inside: avoid !important;
+              width: 48% !important;
+              margin-bottom: 10mm !important;
+              background: #ffffff !important;
+              box-sizing: border-box !important;
+            }
           }
         `,
         }}
       />
       <div className="production-print-sheet">
-        <div className="print-receipt-grid">
-          {(printJob?.items || []).map((item) => {
+        {printJob?.type === 'recipes' && (
+          <div style={{ fontFamily: 'Arial, Helvetica, sans-serif', color: '#000' }}>
+            <div
+              style={{
+                fontSize: '10pt',
+                fontWeight: 700,
+                marginBottom: '6mm',
+                paddingBottom: '2mm',
+                borderBottom: '1px solid #000',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <span>RECEITA DE PRODUÇÃO</span>
+              <span>
+                {formatReadableDatePrint(printJob.date)} ·{' '}
+                {printJob.period === 'morning' ? 'MANHÃ' : 'TARDE'}
+              </span>
+            </div>
+
+            <div className="print-recipe-grid">
+              {printJob.entries.map((entry) => (
+                <div key={entry.productName} className="print-recipe-card">
+                  <table
+                    style={{
+                      width: '100%',
+                      borderCollapse: 'collapse',
+                      border: '1.5px solid #000',
+                    }}
+                  >
+                    <thead>
+                      <tr>
+                        <th
+                          colSpan={2}
+                          style={{
+                            border: '1.5px solid #000',
+                            padding: '6px 8px',
+                            textAlign: 'center',
+                          }}
+                        >
+                          <div
+                            style={{
+                              fontWeight: 800,
+                              fontSize: '17pt',
+                              lineHeight: 1.15,
+                              letterSpacing: '0.02em',
+                            }}
+                          >
+                            {entry.productName.toUpperCase()}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '9.5pt',
+                              fontWeight: 600,
+                              marginTop: '2px',
+                            }}
+                          >
+                            {formatReadableDatePrint(printJob.date)} ·{' '}
+                            {printJob.period === 'morning' ? 'MANHÃ' : 'TARDE'}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '9.5pt',
+                              fontWeight: 700,
+                              marginTop: '2px',
+                            }}
+                          >
+                            {entry.batchYield !== entry.totalQuantity
+                              ? `Pedidos: ${entry.totalQuantity.toLocaleString('pt-BR')} un · Receita para: ${entry.batchYield.toLocaleString('pt-BR')} un`
+                              : `Receita para: ${entry.batchYield.toLocaleString('pt-BR')} un`}
+                          </div>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {entry.ingredients.map((ing) => (
+                        <tr key={ing.id}>
+                          <td
+                            style={{
+                              width: '58%',
+                              border: '1.5px solid #000',
+                              padding: '5px 8px',
+                              fontWeight: 700,
+                              fontSize: '13pt',
+                              textAlign: 'left',
+                              wordBreak: 'break-word',
+                            }}
+                          >
+                            {ing.name.toUpperCase()}
+                          </td>
+                          <td
+                            style={{
+                              width: '42%',
+                              border: '1.5px solid #000',
+                              padding: '5px 8px',
+                              fontWeight: 700,
+                              fontSize: '13pt',
+                              textAlign: 'right',
+                              fontVariantNumeric: 'tabular-nums',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {formatCalculatedIngredientQty(ing.quantity)}{' '}
+                            <span style={{ fontSize: '10pt', fontWeight: 600 }}>{ing.unit}</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+
+                  {entry.notes && (
+                    <div
+                      style={{
+                        marginTop: '4px',
+                        fontSize: '9pt',
+                        lineHeight: 1.3,
+                      }}
+                    >
+                      <strong>Obs:</strong> {entry.notes}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {printJob?.type === 'receipts' && (
+          <div className="print-receipt-grid">
+            {printJob.items.map((item) => {
             const readableDateStr = formatReadableDatePrint(item.order.date);
             const bakeryName =
               settings?.companyName && settings.companyName !== 'Engenho do Pão'
@@ -1073,18 +1441,19 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
                   >
                     <div
                       style={{
-                        width: '28%',
+                        width: '30%',
                         flexShrink: 0,
                         borderRight: '1.5px solid #000',
                         padding: '3px 6px',
                         boxSizing: 'border-box',
+                        whiteSpace: 'nowrap',
                       }}
                     >
-                      Telefone:
+                      Telefone
                     </div>
                     <div
                       style={{
-                        width: '72%',
+                        width: '70%',
                         flex: 1,
                         padding: '3px 6px',
                         boxSizing: 'border-box',
@@ -1106,7 +1475,7 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
                   >
                     <div
                       style={{
-                        width: '28%',
+                        width: '30%',
                         flexShrink: 0,
                         borderRight: '1.5px solid #000',
                         padding: '3px 6px',
@@ -1117,7 +1486,7 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
                     </div>
                     <div
                       style={{
-                        width: '72%',
+                        width: '70%',
                         flex: 1,
                         padding: '3px 6px',
                         boxSizing: 'border-box',
@@ -1143,7 +1512,7 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
                   >
                     <div
                       style={{
-                        width: '28%',
+                        width: '30%',
                         flexShrink: 0,
                         borderRight: '1.5px solid #000',
                         padding: '3px 6px',
@@ -1154,7 +1523,7 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
                     </div>
                     <div
                       style={{
-                        width: '72%',
+                        width: '70%',
                         flex: 1,
                         padding: '3px 6px',
                         boxSizing: 'border-box',
@@ -1191,7 +1560,7 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
                   >
                     <div
                       style={{
-                        width: '28%',
+                        width: '30%',
                         flexShrink: 0,
                         borderRight: '1.5px solid #000',
                         padding: '3px 6px',
@@ -1203,7 +1572,7 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
                     </div>
                     <div
                       style={{
-                        width: '72%',
+                        width: '70%',
                         flex: 1,
                         padding: '3px 6px',
                         boxSizing: 'border-box',
@@ -1230,7 +1599,7 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
                       >
                         <div
                           style={{
-                            width: '28%',
+                            width: '30%',
                             flexShrink: 0,
                             borderRight: '1.5px solid #000',
                             padding: '3px 6px',
@@ -1244,7 +1613,7 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
                         </div>
                         <div
                           style={{
-                            width: '72%',
+                            width: '70%',
                             flex: 1,
                             padding: '3px 6px',
                             boxSizing: 'border-box',
@@ -1263,7 +1632,8 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
               </div>
             );
           })}
-        </div>
+          </div>
+        )}
       </div>
     </>
   );

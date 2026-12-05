@@ -13,6 +13,7 @@ import {
   ArchiveBoxIcon,
   ArrowPathIcon,
   Cog6ToothIcon,
+  BookOpenIcon,
 } from './Icons';
 import { User, SystemSettings } from '../types';
 import ProfileSettingsModal from './ProfileSettingsModal';
@@ -23,6 +24,7 @@ export type View =
   | 'orders'
   | 'door-sales'
   | 'products'
+  | 'recipes'
   | 'scheduled-confirmation'
   | 'manual-order'
   | 'invoices'
@@ -65,6 +67,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       items: [
         { id: 'products', label: 'Produtos', icon: <TagIcon className="h-5 w-5" /> },
         { id: 'companies', label: 'Clientes', icon: <BuildingStorefrontIcon className="h-5 w-5" /> },
+        { id: 'recipes', label: 'Receitas', icon: <BookOpenIcon className="h-5 w-5" /> },
       ],
     },
     {

@@ -42,6 +42,10 @@ export interface Order {
   status?: 'pending' | 'confirmed';
   isDoorSale?: boolean; // Novo campo para identificar vendas na porta
   period?: 'morning' | 'afternoon'; // Novo campo para identificar o período do pedido
+  amountPaid?: number; // Valor pago pelo cliente na venda na porta
+  previousBalanceIncluded?: number; // Saldo pendente anterior somado nesta cobrança
+  remainingBalanceAfter?: number; // Saldo restante após esta venda/pagamento
+  isBalancePaymentOnly?: boolean; // Indica pagamento exclusivo de saldo pendente sem novos itens
 }
 
 export type ProductPriceUnit = 'UNID' | 'KG';
@@ -97,6 +101,25 @@ export interface Product {
   ncm?: string;
   cfop?: string;
   gramsPerUnit?: number;
+}
+
+export type IngredientUnit = 'kg' | 'g' | 'L' | 'ml' | 'un';
+
+export interface RecipeIngredient {
+  id: string;
+  name: string;
+  quantity: number;
+  unit: IngredientUnit;
+}
+
+export interface Recipe {
+  id: string;
+  productId: string;
+  productName: string;
+  yieldQuantity: number;
+  ingredients: RecipeIngredient[];
+  notes?: string;
+  updatedAt?: string;
 }
 
 export interface User {

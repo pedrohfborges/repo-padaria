@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Company, Order, Product, User, SystemSettings } from './types';
+import { Company, Order, Product, Recipe, User, SystemSettings } from './types';
 import Sidebar, { View } from './components/Sidebar';
 import CompanyManagement from './components/CompanyProfile';
 import LoginPage from './components/LoginPage';
 import OrderManagement from './components/OrderManagement';
 import ProductManagement from './components/ProductManagement';
+import RecipeManagement from './components/RecipeManagement';
 import CompanyDetailView from './components/CompanyDetailView';
 import ScheduledConfirmation from './components/ScheduledConfirmation';
 import RouteSettlement from './components/RouteSettlement';
@@ -38,6 +39,22 @@ const initialProducts: Product[] = [
   { id: 'prod-1', name: 'Pão Francês', ncm: '19059090', cfop: '5102', gramsPerUnit: 50 },
   { id: 'prod-2', name: 'Pão de Queijo', ncm: '19059090', cfop: '5102', gramsPerUnit: 50 },
   { id: 'prod-3', name: 'Bolo de Cenoura', ncm: '19059090', cfop: '5102', gramsPerUnit: 400 },
+];
+
+const initialRecipes: Recipe[] = [
+  {
+    id: 'rec-1',
+    productId: 'prod-1',
+    productName: 'Pão Francês',
+    yieldQuantity: 160,
+    ingredients: [
+      { id: 'ing-1', name: 'Farinha de Trigo', quantity: 5, unit: 'kg' },
+      { id: 'ing-2', name: 'Água Gelada', quantity: 3, unit: 'L' },
+      { id: 'ing-3', name: 'Sal', quantity: 100, unit: 'g' },
+      { id: 'ing-4', name: 'Fermento Biológico', quantity: 50, unit: 'g' },
+      { id: 'ing-5', name: 'Melhorador', quantity: 50, unit: 'g' },
+    ],
+  },
 ];
 
 const initialCompanies: Company[] = [
@@ -102,6 +119,10 @@ const App: React.FC = () => {
     const loaded = loadFromLocalStorage('products', initialProducts);
     return [...loaded].sort((a, b) => a.name.localeCompare(b.name));
   });
+  const [recipes, setRecipes] = useState<Recipe[]>(() => {
+    const loaded = loadFromLocalStorage('recipes', initialRecipes);
+    return [...loaded].sort((a, b) => a.productName.localeCompare(b.productName));
+  });
   const [users, setUsers] = useState<User[]>(() => loadFromLocalStorage('users', initialUsers));
   const [settings, setSettings] = useState<SystemSettings>(() =>
     loadFromLocalStorage('settings', initialSettings)
@@ -118,6 +139,9 @@ const App: React.FC = () => {
   useEffect(() => {
     saveToLocalStorage('products', products);
   }, [products]);
+  useEffect(() => {
+    saveToLocalStorage('recipes', recipes);
+  }, [recipes]);
   useEffect(() => {
     saveToLocalStorage('users', users);
   }, [users]);
@@ -356,6 +380,7 @@ const App: React.FC = () => {
           <ScheduledConfirmation
             companies={companies}
             products={products}
+            recipes={recipes}
             settings={settings}
             onConfirmAllQueue={handleConfirmAllQueue}
             onDeleteOrder={handleDeleteOrder}
@@ -367,6 +392,7 @@ const App: React.FC = () => {
           <ScheduledConfirmation
             companies={companies}
             products={products}
+            recipes={recipes}
             settings={settings}
             onConfirmAllQueue={handleConfirmAllQueue}
             onDeleteOrder={handleDeleteOrder}
@@ -379,6 +405,7 @@ const App: React.FC = () => {
           <ScheduledConfirmation
             companies={companies}
             products={products}
+            recipes={recipes}
             settings={settings}
             onConfirmAllQueue={handleConfirmAllQueue}
             onDeleteOrder={handleDeleteOrder}
@@ -445,6 +472,13 @@ const App: React.FC = () => {
                   .map((prod) => (prod.id === p.id ? p : prod))
                   .sort((a, b) => a.name.localeCompare(b.name))
               );
+              setRecipes((prev) =>
+                prev
+                  .map((rec) =>
+                    rec.productId === p.id ? { ...rec, productName: p.name } : rec
+                  )
+                  .sort((a, b) => a.productName.localeCompare(b.productName))
+              );
               try {
                 const raw = localStorage.getItem('monthly_closing_overrides_v1');
                 if (raw) {
@@ -471,6 +505,28 @@ const App: React.FC = () => {
               }
             }}
             onDelete={(id) => setProducts((prev) => prev.filter((p) => p.id !== id))}
+          />
+        );
+      case 'recipes':
+        return (
+          <RecipeManagement
+            recipes={recipes}
+            products={products}
+            onAdd={(rec) =>
+              setRecipes((prev) =>
+                [...prev, { ...rec, id: `rec-${Date.now()}` }].sort((a, b) =>
+                  a.productName.localeCompare(b.productName)
+                )
+              )
+            }
+            onUpdate={(rec) =>
+              setRecipes((prev) =>
+                prev
+                  .map((item) => (item.id === rec.id ? rec : item))
+                  .sort((a, b) => a.productName.localeCompare(b.productName))
+              )
+            }
+            onDelete={(id) => setRecipes((prev) => prev.filter((item) => item.id !== id))}
           />
         );
       case 'invoices':
@@ -531,6 +587,10 @@ const App: React.FC = () => {
     products: {
       title: 'Produtos',
       subtitle: 'Catálogo de itens e parâmetros fiscais (NCM / CFOP)',
+    },
+    recipes: {
+      title: 'Receitas',
+      subtitle: 'Ficha técnica de ingredientes e rendimento de produção por produto',
     },
     invoices: {
       title: 'Nota Fiscal',

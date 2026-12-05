@@ -56,3 +56,25 @@ export const parseCurrency = (value: string): number => {
   const parsed = parseFloat(cleanValue);
   return isNaN(parsed) ? 0 : parsed;
 };
+
+export const maskCurrencyBRL = (raw: string): string => {
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return 'R$ 0,00';
+  const cents = parseInt(digits, 10);
+  const amount = Number.isFinite(cents) ? cents / 100 : 0;
+  return `R$ ${formatCurrency(amount)}`;
+};
+
+export const formatAmountToBRLMask = (amount: number): string => {
+  if (!Number.isFinite(amount) || amount <= 0) return 'R$ 0,00';
+  const cents = Math.round(amount * 100);
+  return `R$ ${formatCurrency(cents / 100)}`;
+};
+
+export const parseCurrencyBRL = (masked: string): number => {
+  const digits = masked.replace(/\D/g, '');
+  if (!digits) return 0;
+  const cents = parseInt(digits, 10);
+  return Number.isFinite(cents) ? cents / 100 : 0;
+};
+

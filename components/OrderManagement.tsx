@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Company,
   Order,
@@ -24,6 +25,17 @@ import {
   getSettingPriceUnit,
 } from '../src/lib/pricing';
 
+const formatBRL = (value: number): string =>
+  value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+const getTodayLocalDate = (): string => {
+  const d = new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 const ViewSignatureModal = ({
   sellerSignature,
   sellerTime,
@@ -36,13 +48,14 @@ const ViewSignatureModal = ({
   buyerSignature?: string;
   buyerTime?: string;
   onClose: () => void;
-}) => (
-  <div
-    className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4 backdrop-blur-xs animate-fade-in"
-    onClick={onClose}
-    role="dialog"
-    aria-modal="true"
-  >
+}) =>
+  createPortal(
+    <div
+      className="fixed inset-0 bg-slate-900/50 z-[100] flex items-center justify-center p-4 backdrop-blur-[2px] animate-fade-in"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+    >
     <div
       className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden"
       onClick={(e) => e.stopPropagation()}
@@ -92,8 +105,9 @@ const ViewSignatureModal = ({
         </Button>
       </div>
     </div>
-  </div>
-);
+    </div>,
+    document.body
+  );
 
 const SignatureModal = ({
   title,
@@ -141,13 +155,17 @@ const SignatureModal = ({
     if (canvas) onSave(canvas.toDataURL('image/png'));
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4 backdrop-blur-xs animate-fade-in"
+      className="fixed inset-0 bg-slate-900/50 z-[100] flex items-center justify-center p-4 backdrop-blur-[2px] animate-fade-in"
       role="dialog"
       aria-modal="true"
+      onClick={onClose}
     >
-      <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden">
+      <div
+        className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center">
           <h3 className="text-base font-display font-semibold text-slate-900">{title}</h3>
           <button
@@ -196,7 +214,8 @@ const SignatureModal = ({
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -218,7 +237,8 @@ const AddOrderModal = ({
   const [items, setItems] = useState<Omit<OrderItem, 'id' | 'price'>[]>([
     { productName: '', quantity: 1 },
   ]);
-  const [orderDate, setOrderDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [orderDate, setOrderDate] = useState<string>(() => getTodayLocalDate());
+  const [modalError, setModalError] = useState<string | null>(null);
 
   const handleLoadPreferred = (period: 'morning' | 'afternoon') => {
     if (recurringOrders) {
@@ -274,11 +294,25 @@ const AddOrderModal = ({
     setItems(updated);
   };
 
+  const itemsTotal = Number(
+    items
+      .reduce((acc, item) => {
+        if (isNaN(item.quantity)) return acc;
+        const product = products.find((p) => p.name === item.productName);
+        const setting = companySettings.find((s) => s.productId === product?.id);
+        return acc + item.quantity * getEffectiveOrderUnitPrice(setting, product);
+      }, 0)
+      .toFixed(2)
+  );
+
   const handleSave = () => {
     const validItems = items.filter(
       (it) => it.productName !== '' && !isNaN(it.quantity) && it.quantity > 0
     );
-    if (validItems.length === 0) return;
+    if (validItems.length === 0) {
+      setModalError('Adicione pelo menos um produto com quantidade válida.');
+      return;
+    }
 
     const itemsWithPrices = validItems.map((item) => {
       const product = products.find((p) => p.name === item.productName);
@@ -292,31 +326,36 @@ const AddOrderModal = ({
         gramsPerUnit: getProductGramsPerUnit(product),
       };
     });
+
     onSave(itemsWithPrices, orderDate);
   };
 
-  const calculateTotal = () => {
-    return items.reduce((acc, item) => {
-      if (isNaN(item.quantity)) return acc;
-      const product = products.find((p) => p.name === item.productName);
-      const setting = companySettings.find((s) => s.productId === product?.id);
-      return acc + item.quantity * getEffectiveOrderUnitPrice(setting, product);
-    }, 0);
-  };
-
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4 backdrop-blur-xs animate-fade-in"
+      className="fixed inset-0 bg-slate-900/50 z-[100] flex items-center justify-center p-4 backdrop-blur-[2px] animate-fade-in"
       role="dialog"
       aria-modal="true"
+      onClick={onClose}
     >
-      <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center">
+      <SaveSuccessPopup
+        variant="error"
+        title="Verifique os dados"
+        message={modalError}
+        onClose={() => setModalError(null)}
+      />
+
+      <div
+        className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center shrink-0">
           <div>
             <h3 className="text-base font-display font-semibold text-slate-900">
               {isDoorSaleMode ? 'Nova Venda na Porta' : 'Novo Pedido'}
             </h3>
-            <p className="text-xs text-slate-500">Selecione a data e os itens do pedido</p>
+            <p className="text-xs text-slate-500">
+              Selecione a data e os itens {isDoorSaleMode ? 'da venda' : 'do pedido'}
+            </p>
           </div>
           <button
             type="button"
@@ -327,7 +366,7 @@ const AddOrderModal = ({
           </button>
         </div>
 
-        <div className="p-6 space-y-4">
+        <div className="p-6 space-y-4 overflow-y-auto flex-1">
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1.5">
               Data do Pedido
@@ -347,7 +386,7 @@ const AddOrderModal = ({
               </p>
             </div>
           ) : (
-            <div className="space-y-2.5 max-h-[260px] overflow-y-auto">
+            <div className="space-y-2.5 max-h-[220px] overflow-y-auto">
               {items.map((item, idx) => {
                 const product = products.find((p) => p.name === item.productName);
                 const setting = companySettings.find((s) => s.productId === product?.id);
@@ -377,17 +416,9 @@ const AddOrderModal = ({
                       onChange={(e) => handleItemChange(idx, 'quantity', e.target.value)}
                       className="w-16 bg-white border border-slate-200 rounded-lg px-2 py-2 font-mono tabular-nums text-center text-sm text-slate-900 outline-none focus:border-orange-500"
                     />
-                    {!isDoorSaleMode && (
-                      <span className="w-20 text-right font-mono tabular-nums text-xs font-medium text-slate-700">
-                        {((isNaN(item.quantity) ? 0 : item.quantity) * price).toLocaleString(
-                          'pt-BR',
-                          {
-                            style: 'currency',
-                            currency: 'BRL',
-                          }
-                        )}
-                      </span>
-                    )}
+                    <span className="w-20 text-right font-mono tabular-nums text-xs font-medium text-slate-700">
+                      {formatBRL((isNaN(item.quantity) ? 0 : item.quantity) * price)}
+                    </span>
                     <button
                       type="button"
                       onClick={() => handleRemoveItem(idx)}
@@ -411,7 +442,7 @@ const AddOrderModal = ({
                 >
                   + Item
                 </button>
-                {recurringOrders?.some((c) => c.period === 'morning') && (
+                {!isDoorSaleMode && recurringOrders?.some((c) => c.period === 'morning') && (
                   <button
                     type="button"
                     onClick={() => handleLoadPreferred('morning')}
@@ -420,7 +451,7 @@ const AddOrderModal = ({
                     Carregar Manhã
                   </button>
                 )}
-                {recurringOrders?.some((c) => c.period === 'afternoon') && (
+                {!isDoorSaleMode && recurringOrders?.some((c) => c.period === 'afternoon') && (
                   <button
                     type="button"
                     onClick={() => handleLoadPreferred('afternoon')}
@@ -431,29 +462,31 @@ const AddOrderModal = ({
                 )}
               </div>
 
-              {!isDoorSaleMode && (
-                <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 flex justify-between items-center">
-                  <span className="text-xs font-medium text-slate-600">Total do Pedido</span>
-                  <span className="text-base font-mono tabular-nums font-semibold text-slate-900">
-                    {calculateTotal().toLocaleString('pt-BR', {
-                      style: 'currency',
-                      currency: 'BRL',
-                    })}
-                  </span>
-                </div>
-              )}
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 flex justify-between items-center">
+                <span className="text-xs font-medium text-slate-600">
+                  {isDoorSaleMode ? 'Total da Venda' : 'Total do Pedido'}
+                </span>
+                <span className="text-base font-mono tabular-nums font-semibold text-slate-900">
+                  {formatBRL(itemsTotal)}
+                </span>
+              </div>
             </>
           )}
         </div>
 
-        <div className="px-6 py-4 border-t border-slate-100 flex justify-end gap-2.5">
+        <div className="px-6 py-4 border-t border-slate-100 flex justify-end gap-2.5 shrink-0">
           <Button variant="secondary" onClick={onClose}>
             Cancelar
           </Button>
-          {validProducts.length > 0 && <Button onClick={handleSave}>Lançar Pedido</Button>}
+          {validProducts.length > 0 && (
+            <Button onClick={handleSave}>
+              {isDoorSaleMode ? 'Registrar Venda' : 'Lançar Pedido'}
+            </Button>
+          )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -578,7 +611,9 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
       isDoorSale: isDoorSaleMode,
     });
     setIsAdding(false);
-    showSuccess('Pedido lançado com sucesso.');
+    showSuccess(
+      isDoorSaleMode ? 'Venda na porta registrada com sucesso.' : 'Pedido lançado com sucesso.'
+    );
   };
 
   const filteredCompanies = isDoorSaleMode
@@ -588,6 +623,7 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
   const baseOrders =
     selectedCompany?.orders.filter((o) => {
       if (o.status !== 'confirmed') return false;
+      if (o.isBalancePaymentOnly) return false;
       if (isDoorSaleMode) return o.isDoorSale === true;
       if (isManualLaunchMode) return !o.isDoorSale;
       return true;
@@ -703,7 +739,7 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pt-2 border-t border-slate-100">
           <nav
             aria-label="Período de pedidos"
-            className="flex items-center gap-5 border-b border-slate-200 overflow-x-auto"
+            className="flex items-center gap-5 border-b border-slate-200 overflow-x-auto overflow-y-hidden"
           >
             {(
               [
@@ -742,18 +778,11 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
           <div className="flex flex-wrap items-center gap-3 justify-between sm:justify-end">
             {selectedCompany && (
               <div className="text-xs text-slate-500 font-mono tabular-nums">
-                <span>{sortedOrders.length} pedido(s)</span>
-                {!isDoorSaleMode && (
-                  <>
-                    <span aria-hidden="true" className="mx-1.5">·</span>
-                    <span className="font-semibold text-slate-800">
-                      {filteredTotalValue.toLocaleString('pt-BR', {
-                        style: 'currency',
-                        currency: 'BRL',
-                      })}
-                    </span>
-                  </>
-                )}
+                <span>{sortedOrders.length} registro(s)</span>
+                <span aria-hidden="true" className="mx-1.5">·</span>
+                <span className="font-semibold text-slate-800">
+                  {formatBRL(filteredTotalValue)}
+                </span>
               </div>
             )}
 
@@ -767,11 +796,12 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
         </div>
       </div>
 
-      {errorMsg && (
-        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-2.5 rounded-lg text-xs font-medium">
-          {errorMsg}
-        </div>
-      )}
+      <SaveSuccessPopup
+        variant="error"
+        title="Atenção!"
+        message={errorMsg}
+        onClose={() => setErrorMsg(null)}
+      />
 
       <SaveSuccessPopup
         message={successMessage}
@@ -793,11 +823,11 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
                 <div key={order.id}>
                   <div
                     onClick={() => setExpandedOrderId(isExpanded ? null : order.id)}
-                    className={`px-5 py-3.5 flex justify-between items-center cursor-pointer hover:bg-slate-50/80 transition-colors ${
+                    className={`px-5 py-3.5 flex justify-between items-center gap-3 cursor-pointer hover:bg-slate-50/80 transition-colors ${
                       isExpanded ? 'bg-slate-50/60' : ''
                     }`}
                   >
-                    <div className="flex items-center gap-4 min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
                       <span className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
                         {new Date(order.date + 'T12:00:00Z').toLocaleDateString('pt-BR', {
                           day: '2-digit',
@@ -811,15 +841,10 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-4">
-                      {!isDoorSaleMode && (
-                        <span className="text-sm font-mono tabular-nums font-semibold text-slate-900">
-                          {totalOrder.toLocaleString('pt-BR', {
-                            style: 'currency',
-                            currency: 'BRL',
-                          })}
-                        </span>
-                      )}
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="text-sm font-mono tabular-nums font-semibold text-slate-900">
+                        {formatBRL(totalOrder)}
+                      </span>
                       <button
                         type="button"
                         onClick={(e) => {
@@ -827,7 +852,7 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
                           onDeleteOrder(order.id);
                         }}
                         className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                        title="Excluir pedido"
+                        title="Excluir registro"
                       >
                         <TrashIcon className="h-4 w-4" />
                       </button>
@@ -852,76 +877,61 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
                   {isExpanded && (
                     <div className="px-5 py-4 bg-slate-50/50 border-t border-slate-100">
                       <div className="flex flex-col md:flex-row gap-4 items-start">
-                        <div className="flex-1 w-full bg-white rounded-lg border border-slate-200/80 divide-y divide-slate-100">
-                          {order.items.map((it, idx) => {
-                            const prod = products.find((p) => p.name === it.productName);
-                            const setting = prod
-                              ? selectedCompany?.productSettings?.find((s) => s.productId === prod.id)
-                              : undefined;
-                            const isByWeight =
-                              it.billedByWeight !== undefined
-                                ? it.billedByWeight
-                                : getSettingPriceUnit(setting, prod) === 'KG';
-                            const grams = it.gramsPerUnit || getProductGramsPerUnit(prod);
-                            const totalKg = (it.quantity * grams) / 1000;
-                            const displayPrice =
-                              isByWeight && it.kgPrice && it.kgPrice > 0
-                                ? it.kgPrice
-                                : it.price || 0;
+                        <div className="flex-1 w-full">
+                          <div className="bg-white rounded-lg border border-slate-200/80 divide-y divide-slate-100">
+                              {order.items.map((it, idx) => {
+                                const prod = products.find((p) => p.name === it.productName);
+                                const setting = prod
+                                  ? selectedCompany?.productSettings?.find(
+                                      (s) => s.productId === prod.id
+                                    )
+                                  : undefined;
+                                const isByWeight =
+                                  it.billedByWeight !== undefined
+                                    ? it.billedByWeight
+                                    : getSettingPriceUnit(setting, prod) === 'KG';
+                                const grams = it.gramsPerUnit || getProductGramsPerUnit(prod);
+                                const totalKg = (it.quantity * grams) / 1000;
+                                const displayPrice =
+                                  isByWeight && it.kgPrice && it.kgPrice > 0
+                                    ? it.kgPrice
+                                    : it.price || 0;
 
-                            return (
-                              <div
-                                key={idx}
-                                className="px-4 py-2.5 flex justify-between items-center text-sm"
-                              >
-                                <div className="flex items-center gap-2.5">
-                                  <span className="font-mono tabular-nums font-semibold text-slate-900">
-                                    {it.quantity}x
-                                  </span>
-                                  <span className="font-medium text-slate-800">
-                                    {it.productName}
-                                  </span>
-                                  {!isDoorSaleMode && (
-                                    <span className="text-xs font-mono tabular-nums text-slate-400">
-                                      {isByWeight ? (
-                                        <>
-                                          (
-                                          {totalKg.toLocaleString('pt-BR', {
-                                            minimumFractionDigits: 3,
-                                            maximumFractionDigits: 3,
-                                          })}{' '}
-                                          kg ·{' '}
-                                          {displayPrice.toLocaleString('pt-BR', {
-                                            style: 'currency',
-                                            currency: 'BRL',
-                                          })}
-                                          /kg)
-                                        </>
-                                      ) : (
-                                        <>
-                                          (
-                                          {displayPrice.toLocaleString('pt-BR', {
-                                            style: 'currency',
-                                            currency: 'BRL',
-                                          })}
-                                          /un)
-                                        </>
-                                      )}
+                                return (
+                                  <div
+                                    key={idx}
+                                    className="px-4 py-2.5 flex justify-between items-center text-sm"
+                                  >
+                                    <div className="flex items-center gap-2.5">
+                                      <span className="font-mono tabular-nums font-semibold text-slate-900">
+                                        {it.quantity}x
+                                      </span>
+                                      <span className="font-medium text-slate-800">
+                                        {it.productName}
+                                      </span>
+                                      <span className="text-xs font-mono tabular-nums text-slate-400">
+                                        {isByWeight ? (
+                                          <>
+                                            (
+                                            {totalKg.toLocaleString('pt-BR', {
+                                              minimumFractionDigits: 3,
+                                              maximumFractionDigits: 3,
+                                            })}{' '}
+                                            kg · {formatBRL(displayPrice)}/kg)
+                                          </>
+                                        ) : (
+                                          <>({formatBRL(displayPrice)}/un)</>
+                                        )}
+                                      </span>
+                                    </div>
+                                    <span className="font-mono tabular-nums font-medium text-slate-900">
+                                      {formatBRL(it.quantity * (it.price || 0))}
                                     </span>
-                                  )}
-                                </div>
-                                {!isDoorSaleMode && (
-                                  <span className="font-mono tabular-nums font-medium text-slate-900">
-                                    {(it.quantity * (it.price || 0)).toLocaleString('pt-BR', {
-                                      style: 'currency',
-                                      currency: 'BRL',
-                                    })}
-                                  </span>
-                                )}
+                                  </div>
+                                );
+                              })}
                               </div>
-                            );
-                          })}
-                        </div>
+                          </div>
 
                         {isDoorSaleMode && (
                           <div className="w-full md:w-64 space-y-2.5">
@@ -1033,7 +1043,7 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
                 <div className="mt-4">
                   <Button onClick={() => setIsAdding(true)}>
                     <PlusIcon className="h-4 w-4" />
-                    Lançar Pedido
+                    {isDoorSaleMode ? 'Nova Venda na Porta' : 'Lançar Pedido'}
                   </Button>
                 </div>
               )
