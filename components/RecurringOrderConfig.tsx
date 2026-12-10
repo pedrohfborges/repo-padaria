@@ -1,7 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { RecurringOrderConfig, Product, RecurrenceType } from '../types';
 import Card from './common/Card';
-import Button from './common/Button';
 import {
   TrashIcon,
   PlusIcon,
@@ -11,14 +10,16 @@ import {
   ExclamationCircleIcon,
 } from './Icons';
 
+export type EditableRule = RecurringOrderConfig & { id: string };
+
 interface RecurringOrderConfigProps {
-  recurringOrders?: RecurringOrderConfig[];
   companyName: string;
   availableProducts: Product[];
-  onUpdate: (newOrders: RecurringOrderConfig[]) => void;
+  morningRules: EditableRule[];
+  afternoonRules: EditableRule[];
+  onChangeMorningRules: (updater: (prev: EditableRule[]) => EditableRule[]) => void;
+  onChangeAfternoonRules: (updater: (prev: EditableRule[]) => EditableRule[]) => void;
 }
-
-type EditableRule = RecurringOrderConfig & { id: string };
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 const WEEKDAYS = [1, 2, 3, 4, 5];
@@ -38,7 +39,7 @@ const DAYS_FULL = [
 
 const createRuleId = () => `rec-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-const getEffectiveDays = (recurrence: RecurringOrderConfig['recurrence']): number[] => {
+export const getEffectiveDays = (recurrence: RecurringOrderConfig['recurrence']): number[] => {
   if (recurrence.type === 'daily') return ALL_DAYS;
   if (recurrence.type === 'weekdays') return WEEKDAYS;
   if (recurrence.type === 'weekends') return WEEKENDS;
@@ -54,7 +55,7 @@ const getFrequencySummary = (recurrence: RecurringOrderConfig['recurrence']): st
   return days.map((d) => DAYS_MED[d]).join(', ');
 };
 
-const normalizeRulesForPeriod = (
+export const normalizeRulesForPeriod = (
   recurringOrders: RecurringOrderConfig[] | undefined,
   period: 'morning' | 'afternoon'
 ): EditableRule[] => {
@@ -85,33 +86,38 @@ const normalizeRulesForPeriod = (
   ];
 };
 
+export const serializeEditableRules = (
+  morningRules: EditableRule[],
+  afternoonRules: EditableRule[]
+): RecurringOrderConfig[] => {
+  const allRules = [...morningRules, ...afternoonRules];
+  return allRules
+    .map((rule) => ({
+      id: rule.id,
+      period: rule.period,
+      items: rule.items.filter((it) => it.productName !== '' && it.quantity > 0),
+      recurrence: {
+        ...rule.recurrence,
+        daysOfWeek: getEffectiveDays(rule.recurrence),
+      },
+    }))
+    .filter((rule) => rule.items.length > 0);
+};
+
 const RecurringOrderConfigComponent: React.FC<RecurringOrderConfigProps> = ({
-  recurringOrders,
   companyName,
   availableProducts,
-  onUpdate,
+  morningRules,
+  afternoonRules,
+  onChangeMorningRules,
+  onChangeAfternoonRules,
 }) => {
-  const [morningRules, setMorningRules] = useState<EditableRule[]>(() =>
-    normalizeRulesForPeriod(recurringOrders, 'morning')
-  );
-  const [afternoonRules, setAfternoonRules] = useState<EditableRule[]>(() =>
-    normalizeRulesForPeriod(recurringOrders, 'afternoon')
-  );
-  const [hasChanges, setHasChanges] = useState(false);
-
-  useEffect(() => {
-    setMorningRules(normalizeRulesForPeriod(recurringOrders, 'morning'));
-    setAfternoonRules(normalizeRulesForPeriod(recurringOrders, 'afternoon'));
-    setHasChanges(false);
-  }, [recurringOrders]);
-
   const setRulesForPeriod = (
     period: 'morning' | 'afternoon',
     updater: (prev: EditableRule[]) => EditableRule[]
   ) => {
-    if (period === 'morning') setMorningRules(updater);
-    else setAfternoonRules(updater);
-    setHasChanges(true);
+    if (period === 'morning') onChangeMorningRules(updater);
+    else onChangeAfternoonRules(updater);
   };
 
   const handleAddRule = (period: 'morning' | 'afternoon') => {
@@ -127,10 +133,7 @@ const RecurringOrderConfigComponent: React.FC<RecurringOrderConfigProps> = ({
       let nextType: RecurrenceType = 'custom';
       let nextDays: number[] = [...WEEKENDS];
 
-      if (
-        uncovered.length === 5 &&
-        WEEKDAYS.every((d) => uncovered.includes(d))
-      ) {
+      if (uncovered.length === 5 && WEEKDAYS.every((d) => uncovered.includes(d))) {
         nextType = 'weekdays';
         nextDays = [...WEEKDAYS];
       } else if (uncovered.length > 0) {
@@ -256,31 +259,6 @@ const RecurringOrderConfigComponent: React.FC<RecurringOrderConfigProps> = ({
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const allRules = [...morningRules, ...afternoonRules];
-    const finalOrders: RecurringOrderConfig[] = allRules
-      .map((rule) => ({
-        id: rule.id,
-        period: rule.period,
-        items: rule.items.filter((it) => it.productName !== '' && it.quantity > 0),
-        recurrence: {
-          ...rule.recurrence,
-          daysOfWeek: getEffectiveDays(rule.recurrence),
-        },
-      }))
-      .filter((rule) => rule.items.length > 0);
-
-    onUpdate(finalOrders);
-    setHasChanges(false);
-  };
-
-  const handleCancel = () => {
-    setMorningRules(normalizeRulesForPeriod(recurringOrders, 'morning'));
-    setAfternoonRules(normalizeRulesForPeriod(recurringOrders, 'afternoon'));
-    setHasChanges(false);
-  };
-
   const getOverlappingDays = (rules: EditableRule[]): number[] => {
     const dayCounts = new Map<number, number>();
     rules.forEach((rule) => {
@@ -297,7 +275,6 @@ const RecurringOrderConfigComponent: React.FC<RecurringOrderConfigProps> = ({
     const rules = period === 'morning' ? morningRules : afternoonRules;
     const isMorning = period === 'morning';
     const Icon = isMorning ? SunIcon : MoonIcon;
-    const activeRulesCount = rules.filter((r) => r.items.length > 0).length;
     const totalItemsCount = rules.reduce((acc, r) => acc + r.items.length, 0);
     const overlappingDays = getOverlappingDays(rules);
 
@@ -320,7 +297,6 @@ const RecurringOrderConfigComponent: React.FC<RecurringOrderConfigProps> = ({
                 {rules.length > 1
                   ? `${rules.length} recorrências · ${totalItemsCount} item(ns)`
                   : `${totalItemsCount} item(ns) configurado(s)`}
-                {activeRulesCount === 0 && rules.length > 1 ? '' : ''}
               </p>
             </div>
           </div>
@@ -518,7 +494,7 @@ const RecurringOrderConfigComponent: React.FC<RecurringOrderConfigProps> = ({
 
   return (
     <Card className="p-6">
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <div className="space-y-6">
         <div className="pb-4 border-b border-slate-100">
           <h3 className="text-sm font-display font-semibold text-slate-900">
             Pedidos Recorrentes
@@ -531,7 +507,7 @@ const RecurringOrderConfigComponent: React.FC<RecurringOrderConfigProps> = ({
             <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-center gap-2 text-xs font-medium text-amber-800">
               <ExclamationCircleIcon className="h-4 w-4 text-amber-600 shrink-0" />
               <span>
-                Nenhum produto habilitado. Ative os produtos na aba "Tabela de Preços" primeiro.
+                Nenhum produto habilitado. Ative os produtos na aba &quot;Tabela de Preços&quot; primeiro.
               </span>
             </div>
           )}
@@ -541,21 +517,7 @@ const RecurringOrderConfigComponent: React.FC<RecurringOrderConfigProps> = ({
           {renderPeriodConfig('morning')}
           {renderPeriodConfig('afternoon')}
         </div>
-
-        <div className="pt-4 border-t border-slate-100 flex justify-end gap-3">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={handleCancel}
-            disabled={!hasChanges}
-          >
-            Descartar Alterações
-          </Button>
-          <Button type="submit" disabled={!hasChanges}>
-            Salvar Configuração
-          </Button>
-        </div>
-      </form>
+      </div>
     </Card>
   );
 };

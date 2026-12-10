@@ -73,7 +73,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
             <Input
               label="Usuário ou e-mail"
               name="username"
-              placeholder="Ex: admin ou operador"
+              placeholder="Digite seu usuário ou e-mail"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               required
@@ -103,17 +103,6 @@ const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
               Entrar no sistema
             </Button>
           </form>
-
-          <div className="mt-6 pt-5 border-t border-slate-100 space-y-1.5 text-xs text-slate-400">
-            <div className="flex items-center justify-between">
-              <span>Administrador</span>
-              <span className="font-mono text-slate-500">admin / admin</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span>Usuário (Venda na Porta)</span>
-              <span className="font-mono text-slate-500">operador / 1234</span>
-            </div>
-          </div>
         </div>
       </div>
     </div>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Company, Product, CompanyProductSetting, ProductPriceUnit } from '../types';
 import {
   ChevronLeftIcon,
@@ -13,7 +13,11 @@ import Avatar from './common/Avatar';
 import SaveSuccessPopup from './common/SaveSuccessPopup';
 import { maskCPF, maskCNPJ, maskPhone, maskCEP } from '../src/lib/masks';
 import { validateCPF, validateCNPJ } from '../src/lib/validations';
-import RecurringOrderConfigComponent from './RecurringOrderConfig';
+import RecurringOrderConfigComponent, {
+  EditableRule,
+  normalizeRulesForPeriod,
+  serializeEditableRules,
+} from './RecurringOrderConfig';
 
 interface CompanyDetailViewProps {
   company: Company;
@@ -24,6 +28,22 @@ interface CompanyDetailViewProps {
   existingCompanies: Company[];
   onOpenMonthlyReport?: (companyId: string) => void;
 }
+
+const normalizeStr = (val?: string) => (val || '').trim();
+
+const normalizeProductSettingsSnapshot = (
+  settings: CompanyProductSetting[] | undefined,
+  allProducts: Product[]
+) =>
+  allProducts.map((p) => {
+    const found = (settings || []).find((s) => s.productId === p.id);
+    return {
+      productId: p.id,
+      buys: !!found?.buys,
+      price: Number(found?.price || 0),
+      priceUnit: (found?.priceUnit || 'UNID') as ProductPriceUnit,
+    };
+  });
 
 const CompanyDetailView: React.FC<CompanyDetailViewProps> = ({
   company,
@@ -36,57 +56,239 @@ const CompanyDetailView: React.FC<CompanyDetailViewProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'dadosGerais' | 'preco' | 'recorrencia'>('dadosGerais');
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
 
-  const showSuccess = (msg: string) => {
-    setSuccessMessage(msg);
-  };
-
-  useEffect(() => {
-    if (!company.orderScheduling && activeTab === 'recorrencia') {
-      setActiveTab('dadosGerais');
-    }
-  }, [company.orderScheduling, activeTab]);
-
-  const availableProductsForRecurrence = products.filter((p) =>
-    company.productSettings?.some((s) => s.productId === p.id && s.buys)
+  // Unified draft state across all tabs (Dados Gerais, Tabela de Preços, Recorrência)
+  const [draftCompany, setDraftCompany] = useState<Company>(company);
+  const [cpfNotInformed, setCpfNotInformed] = useState<boolean>(
+    company.type === 'PF' && !(company.cpf || '').trim()
+  );
+  const [morningRules, setMorningRules] = useState<EditableRule[]>(() =>
+    normalizeRulesForPeriod(company.recurringOrders, 'morning')
+  );
+  const [afternoonRules, setAfternoonRules] = useState<EditableRule[]>(() =>
+    normalizeRulesForPeriod(company.recurringOrders, 'afternoon')
   );
 
+  // Re-sync draft whenever the persisted company changes (switching client or after save)
+  useEffect(() => {
+    setDraftCompany(company);
+    setCpfNotInformed(company.type === 'PF' && !(company.cpf || '').trim());
+    setMorningRules(normalizeRulesForPeriod(company.recurringOrders, 'morning'));
+    setAfternoonRules(normalizeRulesForPeriod(company.recurringOrders, 'afternoon'));
+    setValidationError(null);
+  }, [company]);
+
+  useEffect(() => {
+    if (!draftCompany.orderScheduling && activeTab === 'recorrencia') {
+      setActiveTab('dadosGerais');
+    }
+  }, [draftCompany.orderScheduling, activeTab]);
+
+  // Per-tab dirty detection
+  const isGeneralDirty = useMemo(() => {
+    const draftCpf = cpfNotInformed ? '' : draftCompany.cpf;
+    return (
+      draftCompany.type !== company.type ||
+      normalizeStr(draftCompany.name) !== normalizeStr(company.name) ||
+      normalizeStr(draftCompany.cnpj) !== normalizeStr(company.cnpj) ||
+      normalizeStr(draftCpf) !== normalizeStr(company.cpf) ||
+      normalizeStr(draftCompany.inscricaoEstadual) !== normalizeStr(company.inscricaoEstadual) ||
+      normalizeStr(draftCompany.phone) !== normalizeStr(company.phone) ||
+      normalizeStr(draftCompany.cep) !== normalizeStr(company.cep) ||
+      normalizeStr(draftCompany.address) !== normalizeStr(company.address) ||
+      normalizeStr(draftCompany.number) !== normalizeStr(company.number) ||
+      normalizeStr(draftCompany.bairro) !== normalizeStr(company.bairro) ||
+      normalizeStr(draftCompany.municipio) !== normalizeStr(company.municipio) ||
+      normalizeStr(draftCompany.uf) !== normalizeStr(company.uf) ||
+      !!draftCompany.orderScheduling !== !!company.orderScheduling ||
+      !!draftCompany.isRouteCustomer !== !!company.isRouteCustomer ||
+      !!draftCompany.emiteNF !== !!company.emiteNF ||
+      !!draftCompany.doorSale !== !!company.doorSale
+    );
+  }, [draftCompany, company, cpfNotInformed]);
+
+  const isPricesDirty = useMemo(() => {
+    const currentSnap = normalizeProductSettingsSnapshot(draftCompany.productSettings, products);
+    const savedSnap = normalizeProductSettingsSnapshot(company.productSettings, products);
+    return JSON.stringify(currentSnap) !== JSON.stringify(savedSnap);
+  }, [draftCompany.productSettings, company.productSettings, products]);
+
+  const initialMorningRules = useMemo(
+    () => normalizeRulesForPeriod(company.recurringOrders, 'morning'),
+    [company.recurringOrders]
+  );
+  const initialAfternoonRules = useMemo(
+    () => normalizeRulesForPeriod(company.recurringOrders, 'afternoon'),
+    [company.recurringOrders]
+  );
+
+  const isRecurrenceDirty = useMemo(() => {
+    return (
+      JSON.stringify(morningRules) !== JSON.stringify(initialMorningRules) ||
+      JSON.stringify(afternoonRules) !== JSON.stringify(initialAfternoonRules)
+    );
+  }, [morningRules, afternoonRules, initialMorningRules, initialAfternoonRules]);
+
+  const hasUnsavedChanges = isGeneralDirty || isPricesDirty || isRecurrenceDirty;
+
+  const modifiedTabsList = useMemo(() => {
+    const list: string[] = [];
+    if (isGeneralDirty) list.push('Dados Gerais');
+    if (isPricesDirty) list.push('Tabela de Preços');
+    if (isRecurrenceDirty) list.push('Recorrência');
+    return list;
+  }, [isGeneralDirty, isPricesDirty, isRecurrenceDirty]);
+
+  // Products available for recurrence reflect live draft selections in Tabela de Preços!
+  const availableProductsForRecurrence = useMemo(
+    () =>
+      products.filter((p) =>
+        draftCompany.productSettings?.some((s) => s.productId === p.id && s.buys)
+      ),
+    [products, draftCompany.productSettings]
+  );
+
+  const handleDiscardAll = () => {
+    setDraftCompany(company);
+    setCpfNotInformed(company.type === 'PF' && !(company.cpf || '').trim());
+    setMorningRules(normalizeRulesForPeriod(company.recurringOrders, 'morning'));
+    setAfternoonRules(normalizeRulesForPeriod(company.recurringOrders, 'afternoon'));
+    setValidationError(null);
+  };
+
+  const handleSaveAll = (): boolean => {
+    setValidationError(null);
+
+    if (!draftCompany.name.trim()) {
+      setActiveTab('dadosGerais');
+      setValidationError('Informe o Nome / Razão Social do cliente.');
+      return false;
+    }
+
+    const cnpj = draftCompany.cnpj?.replace(/\D/g, '');
+    const cpf = cpfNotInformed ? '' : draftCompany.cpf?.replace(/\D/g, '');
+
+    const isDuplicate = existingCompanies.some((c) => {
+      if (c.id === company.id) return false;
+      if (draftCompany.type === 'PJ' && cnpj && c.cnpj?.replace(/\D/g, '') === cnpj) return true;
+      if (
+        draftCompany.type === 'PF' &&
+        !cpfNotInformed &&
+        cpf &&
+        c.cpf?.replace(/\D/g, '') === cpf
+      ) {
+        return true;
+      }
+      return false;
+    });
+
+    if (isDuplicate) {
+      setActiveTab('dadosGerais');
+      setValidationError('Já existe um cliente cadastrado com este CPF/CNPJ.');
+      return false;
+    }
+
+    if (draftCompany.type === 'PJ') {
+      if (!validateCNPJ(draftCompany.cnpj || '')) {
+        setActiveTab('dadosGerais');
+        setValidationError('CNPJ inválido.');
+        return false;
+      }
+    } else if (!cpfNotInformed) {
+      if (!validateCPF(draftCompany.cpf || '')) {
+        setActiveTab('dadosGerais');
+        setValidationError('CPF inválido.');
+        return false;
+      }
+    }
+
+    const finalRecurringOrders = serializeEditableRules(morningRules, afternoonRules);
+    const finalCompany: Company = {
+      ...draftCompany,
+      cpf: cpfNotInformed ? '' : draftCompany.cpf,
+      productSettings: draftCompany.productSettings || [],
+      recurringOrders: finalRecurringOrders,
+    };
+
+    onUpdate(finalCompany);
+    if (isPricesDirty) {
+      onUpdateProductSettings(company.id, finalCompany.productSettings || []);
+    }
+
+    setSuccessMessage('Todas as alterações do cliente foram salvas com sucesso.');
+    return true;
+  };
+
+  const handleBackClick = () => {
+    if (hasUnsavedChanges) {
+      setShowLeaveConfirm(true);
+      return;
+    }
+    onBack();
+  };
+
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-6 animate-fade-in pb-20">
       {/* Header + Underline Tabs */}
       <div className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <button
               type="button"
-              onClick={onBack}
+              onClick={handleBackClick}
               className="p-2 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition-colors cursor-pointer shrink-0"
               title="Voltar para clientes"
             >
               <ChevronLeftIcon className="h-4 w-4" />
             </button>
-            <Avatar src={company.logoUrl} name={company.name} size="md" />
+            <Avatar src={draftCompany.logoUrl} name={draftCompany.name || company.name} size="md" />
             <div className="min-w-0">
               <h1 className="text-lg font-display font-semibold text-slate-900 truncate leading-tight">
-                {company.name}
+                {draftCompany.name || company.name}
               </h1>
               <p className="text-xs font-mono tabular-nums text-slate-500 mt-0.5 truncate">
-                {company.type === 'PF' ? company.cpf || 'Não informado' : company.cnpj || 'Sem CNPJ'}
+                {draftCompany.type === 'PF'
+                  ? cpfNotInformed
+                    ? 'Não informado'
+                    : draftCompany.cpf || 'Não informado'
+                  : draftCompany.cnpj || 'Sem CNPJ'}
               </p>
             </div>
           </div>
 
-          {onOpenMonthlyReport && (
+          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+            {onOpenMonthlyReport && (
+              <Button
+                variant="secondary"
+                className="px-3.5 py-2 text-xs whitespace-nowrap shrink-0"
+                onClick={() => onOpenMonthlyReport(company.id)}
+                title="Abrir fechamento mensal em PDF deste cliente"
+              >
+                <ArrowDownTrayIcon className="h-4 w-4" />
+                Fechamento Mensal (PDF)
+              </Button>
+            )}
+            {hasUnsavedChanges && (
+              <Button
+                type="button"
+                variant="secondary"
+                className="px-3.5 py-2 text-xs whitespace-nowrap shrink-0"
+                onClick={handleDiscardAll}
+              >
+                Descartar
+              </Button>
+            )}
             <Button
-              variant="secondary"
-              className="px-3.5 py-2 text-xs self-start sm:self-auto whitespace-nowrap shrink-0"
-              onClick={() => onOpenMonthlyReport(company.id)}
-              title="Abrir fechamento mensal em PDF deste cliente"
+              type="button"
+              className="px-4 py-2 text-xs whitespace-nowrap shrink-0"
+              onClick={handleSaveAll}
+              disabled={!hasUnsavedChanges}
             >
-              <ArrowDownTrayIcon className="h-4 w-4" />
-              Fechamento Mensal (PDF)
+              Salvar Alterações
             </Button>
-          )}
+          </div>
         </div>
 
         {/* Underline Tab Navigation */}
@@ -97,36 +299,54 @@ const CompanyDetailView: React.FC<CompanyDetailViewProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('dadosGerais')}
-            className={`pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
               activeTab === 'dadosGerais'
                 ? 'border-orange-600 text-orange-600 font-semibold'
                 : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
             }`}
           >
-            Dados Gerais
+            <span>Dados Gerais</span>
+            {isGeneralDirty && (
+              <span
+                className="h-1.5 w-1.5 rounded-full bg-orange-500"
+                title="Alterações não salvas nesta aba"
+              />
+            )}
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('preco')}
-            className={`pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
               activeTab === 'preco'
                 ? 'border-orange-600 text-orange-600 font-semibold'
                 : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
             }`}
           >
-            Tabela de Preços
+            <span>Tabela de Preços</span>
+            {isPricesDirty && (
+              <span
+                className="h-1.5 w-1.5 rounded-full bg-orange-500"
+                title="Alterações não salvas nesta aba"
+              />
+            )}
           </button>
-          {company.orderScheduling && (
+          {draftCompany.orderScheduling && (
             <button
               type="button"
               onClick={() => setActiveTab('recorrencia')}
-              className={`pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
                 activeTab === 'recorrencia'
                   ? 'border-orange-600 text-orange-600 font-semibold'
                   : 'border-transparent text-slate-500 hover:text-slate-900 font-medium'
               }`}
             >
-              Recorrência
+              <span>Recorrência</span>
+              {isRecurrenceDirty && (
+                <span
+                  className="h-1.5 w-1.5 rounded-full bg-orange-500"
+                  title="Alterações não salvas nesta aba"
+                />
+              )}
             </button>
           )}
         </nav>
@@ -137,61 +357,145 @@ const CompanyDetailView: React.FC<CompanyDetailViewProps> = ({
         onClose={() => setSuccessMessage(null)}
       />
 
+      <SaveSuccessPopup
+        variant="error"
+        title="Verifique os dados"
+        message={validationError}
+        onClose={() => setValidationError(null)}
+      />
+
       {/* Tab Content */}
       <div>
         {activeTab === 'dadosGerais' && (
           <GeneralDataTab
-            company={company}
-            onUpdate={(c) => {
-              onUpdate(c);
-              showSuccess('Dados atualizados com sucesso.');
-            }}
-            existingCompanies={existingCompanies}
+            formData={draftCompany}
+            setFormData={setDraftCompany}
+            cpfNotInformed={cpfNotInformed}
+            setCpfNotInformed={setCpfNotInformed}
+            validationError={validationError}
+            setValidationError={setValidationError}
+            onSubmitSave={handleSaveAll}
           />
         )}
         {activeTab === 'preco' && (
           <ProductSettingsTab
-            company={company}
+            settings={draftCompany.productSettings || []}
             allProducts={products}
-            onUpdate={(newSettings) => {
-              onUpdateProductSettings(company.id, newSettings);
-              showSuccess('Tabela de preços atualizada com sucesso.');
-            }}
+            onChange={(updater) =>
+              setDraftCompany((prev) => ({
+                ...prev,
+                productSettings: updater(prev.productSettings || []),
+              }))
+            }
           />
         )}
         {activeTab === 'recorrencia' && (
           <RecurringOrderConfigComponent
-            companyName={company.name}
-            recurringOrders={company.recurringOrders}
+            companyName={draftCompany.name || company.name}
             availableProducts={availableProductsForRecurrence}
-            onUpdate={(newOrders) => {
-              onUpdate({ ...company, recurringOrders: newOrders });
-              showSuccess('Configuração de recorrência salva.');
-            }}
+            morningRules={morningRules}
+            afternoonRules={afternoonRules}
+            onChangeMorningRules={setMorningRules}
+            onChangeAfternoonRules={setAfternoonRules}
           />
         )}
       </div>
+
+      {/* Unified Sticky Save Bar when there are pending changes across any tab */}
+      {hasUnsavedChanges && (
+        <div className="sticky bottom-4 z-20">
+          <div className="bg-slate-900 text-white rounded-xl px-5 py-3.5 shadow-lg border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-white">
+                Alterações não salvas
+              </p>
+              <p className="text-xs text-slate-300 truncate">
+                Abas modificadas: {modifiedTabsList.join(', ')}
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleDiscardAll}
+                className="px-3.5 py-2 rounded-lg text-xs font-medium text-slate-200 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                Descartar tudo
+              </button>
+              <Button
+                type="button"
+                onClick={handleSaveAll}
+                className="px-4 py-2 text-xs whitespace-nowrap"
+              >
+                Salvar Alterações
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unsaved Changes Leave Confirmation Modal */}
+      {showLeaveConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-[1px]">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-6 space-y-4">
+            <div className="space-y-1.5">
+              <h3 className="text-base font-display font-semibold text-slate-900">
+                Alterações não salvas
+              </h3>
+              <p className="text-sm text-slate-600">
+                Você modificou{' '}
+                <span className="font-medium text-slate-900">
+                  {modifiedTabsList.join(', ')}
+                </span>
+                . Deseja salvar tudo antes de voltar para a lista de clientes?
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2.5 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                className="px-3.5 py-2 text-xs"
+                onClick={() => setShowLeaveConfirm(false)}
+              >
+                Continuar editando
+              </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLeaveConfirm(false);
+                  onBack();
+                }}
+                className="px-3.5 py-2 rounded-lg text-xs font-medium text-red-600 hover:bg-red-50 border border-red-200 transition-colors cursor-pointer"
+              >
+                Sair sem salvar
+              </button>
+              <Button
+                type="button"
+                className="px-4 py-2 text-xs"
+                onClick={() => {
+                  const ok = handleSaveAll();
+                  setShowLeaveConfirm(false);
+                  if (ok) onBack();
+                }}
+              >
+                Salvar e sair
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
 
 const ProductSettingsTab = ({
-  company,
+  settings,
   allProducts,
-  onUpdate,
+  onChange,
 }: {
-  company: Company;
+  settings: CompanyProductSetting[];
   allProducts: Product[];
-  onUpdate: (settings: CompanyProductSetting[]) => void;
+  onChange: (updater: (prev: CompanyProductSetting[]) => CompanyProductSetting[]) => void;
 }) => {
-  const [settings, setSettings] = useState<CompanyProductSetting[]>([]);
-  const [hasChanges, setHasChanges] = useState(false);
-
-  useEffect(() => {
-    setSettings(company.productSettings || []);
-    setHasChanges(false);
-  }, [company]);
-
   const getDefaultPriceUnit = (_productId: string): ProductPriceUnit => {
     return 'UNID';
   };
@@ -201,7 +505,7 @@ const ProductSettingsTab = ({
     field: 'buys' | 'price' | 'priceUnit',
     value: boolean | number | ProductPriceUnit
   ) => {
-    setSettings((currentSettings) => {
+    onChange((currentSettings) => {
       const settingIndex = currentSettings.findIndex((s) => s.productId === productId);
       const newSettings = [...currentSettings];
       const fallbackUnit = getDefaultPriceUnit(productId);
@@ -222,17 +526,6 @@ const ProductSettingsTab = ({
       }
       return newSettings;
     });
-    setHasChanges(true);
-  };
-
-  const handleSave = () => {
-    onUpdate(settings);
-    setHasChanges(false);
-  };
-
-  const handleCancel = () => {
-    setSettings(company.productSettings || []);
-    setHasChanges(false);
   };
 
   const mergedSettings = allProducts.map((product) => {
@@ -375,47 +668,38 @@ const ProductSettingsTab = ({
           </tbody>
         </table>
       </div>
-
-      <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/50 flex justify-end gap-3">
-        <Button type="button" variant="secondary" onClick={handleCancel} disabled={!hasChanges}>
-          Descartar
-        </Button>
-        <Button type="button" onClick={handleSave} disabled={!hasChanges}>
-          Salvar Preços
-        </Button>
-      </div>
     </Card>
   );
 };
 
 const GeneralDataTab = ({
-  company,
-  onUpdate,
-  existingCompanies,
+  formData,
+  setFormData,
+  cpfNotInformed,
+  setCpfNotInformed,
+  validationError,
+  setValidationError,
+  onSubmitSave,
 }: {
-  company: Company;
-  onUpdate: (c: Company) => void;
-  existingCompanies: Company[];
+  formData: Company;
+  setFormData: React.Dispatch<React.SetStateAction<Company>>;
+  cpfNotInformed: boolean;
+  setCpfNotInformed: React.Dispatch<React.SetStateAction<boolean>>;
+  validationError: string | null;
+  setValidationError: React.Dispatch<React.SetStateAction<string | null>>;
+  onSubmitSave: () => boolean;
 }) => {
-  const [formData, setFormData] = useState(company);
   const [isLoadingCep, setIsLoadingCep] = useState(false);
   const [isConsultingCnpj, setIsConsultingCnpj] = useState(false);
-  const [validationError, setValidationError] = useState<string | null>(null);
   const [cnpjFeedback, setCnpjFeedback] = useState<string | null>(null);
   const [isCnpjValid, setIsCnpjValid] = useState<boolean | null>(null);
   const [isCpfValid, setIsCpfValid] = useState<boolean | null>(null);
-  const [cpfNotInformed, setCpfNotInformed] = useState<boolean>(
-    company.type === 'PF' && !(company.cpf || '').trim()
-  );
 
   useEffect(() => {
-    setFormData(company);
     setIsCnpjValid(null);
     setIsCpfValid(null);
-    setCpfNotInformed(company.type === 'PF' && !(company.cpf || '').trim());
-    setValidationError(null);
     setCnpjFeedback(null);
-  }, [company]);
+  }, [formData.id]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value, type, checked } = e.target;
@@ -542,42 +826,7 @@ const GeneralDataTab = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setValidationError(null);
-
-    if (!formData.name.trim()) {
-      setValidationError('Informe o Nome / Razão Social do cliente.');
-      return;
-    }
-
-    const cnpj = formData.cnpj?.replace(/\D/g, '');
-    const cpf = cpfNotInformed ? '' : formData.cpf?.replace(/\D/g, '');
-
-    const isDuplicate = existingCompanies.some((c) => {
-      if (c.id === company.id) return false;
-      if (formData.type === 'PJ' && cnpj && c.cnpj?.replace(/\D/g, '') === cnpj) return true;
-      if (formData.type === 'PF' && !cpfNotInformed && cpf && c.cpf?.replace(/\D/g, '') === cpf)
-        return true;
-      return false;
-    });
-
-    if (isDuplicate) {
-      setValidationError('Já existe um cliente cadastrado com este CPF/CNPJ.');
-      return;
-    }
-
-    if (formData.type === 'PJ') {
-      if (!validateCNPJ(formData.cnpj || '')) {
-        setValidationError('CNPJ inválido.');
-        return;
-      }
-    } else if (!cpfNotInformed) {
-      if (!validateCPF(formData.cpf || '')) {
-        setValidationError('CPF inválido.');
-        return;
-      }
-    }
-
-    onUpdate({ ...formData, cpf: cpfNotInformed ? '' : formData.cpf });
+    onSubmitSave();
   };
 
   return (
@@ -648,8 +897,8 @@ const GeneralDataTab = ({
                     isCnpjValid === false
                       ? 'border-red-500'
                       : isCnpjValid === true
-                      ? 'border-emerald-500'
-                      : ''
+                        ? 'border-emerald-500'
+                        : ''
                   }`}
                 />
                 {isConsultingCnpj && (
@@ -803,13 +1052,6 @@ const GeneralDataTab = ({
           </>
         )}
 
-        <SaveSuccessPopup
-          variant="error"
-          title="Verifique os dados"
-          message={validationError}
-          onClose={() => setValidationError(null)}
-        />
-
         {cnpjFeedback && !validationError && (
           <div className="bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 rounded-lg text-xs font-medium text-emerald-700 flex items-center gap-2">
             <CheckCircleIcon className="h-4 w-4 shrink-0" />
@@ -961,13 +1203,6 @@ const GeneralDataTab = ({
               Preencha a Inscrição Estadual (IE) para habilitar a opção Emite NF-e.
             </p>
           )}
-        </div>
-
-        {/* Rodapé */}
-        <div className="pt-3 border-t border-slate-100 flex justify-end">
-          <Button type="submit" className="px-5 py-2.5">
-            Salvar Dados Gerais
-          </Button>
         </div>
       </form>
     </Card>
