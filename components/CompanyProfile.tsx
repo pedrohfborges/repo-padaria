@@ -51,6 +51,7 @@ const CompanyModal = ({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isCnpjValid, setIsCnpjValid] = useState<boolean | null>(null);
   const [isCpfValid, setIsCpfValid] = useState<boolean | null>(null);
+  const [cpfNotInformed, setCpfNotInformed] = useState(false);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value, type, checked } = e.target;
@@ -131,6 +132,7 @@ const CompanyModal = ({
   };
 
   const handleCpfBlur = () => {
+    if (cpfNotInformed) return;
     const cpf = formData.cpf.replace(/\D/g, '');
     if (cpf.length !== 11) return;
 
@@ -174,11 +176,12 @@ const CompanyModal = ({
     e.preventDefault();
 
     const cnpj = formData.cnpj.replace(/\D/g, '');
-    const cpf = formData.cpf.replace(/\D/g, '');
+    const cpf = cpfNotInformed ? '' : formData.cpf.replace(/\D/g, '');
 
     const isDuplicate = existingCompanies.some((c) => {
       if (formData.type === 'PJ' && cnpj && c.cnpj?.replace(/\D/g, '') === cnpj) return true;
-      if (formData.type === 'PF' && cpf && c.cpf?.replace(/\D/g, '') === cpf) return true;
+      if (formData.type === 'PF' && !cpfNotInformed && cpf && c.cpf?.replace(/\D/g, '') === cpf)
+        return true;
       return false;
     });
 
@@ -192,14 +195,14 @@ const CompanyModal = ({
         setValidationError('CNPJ inválido.');
         return;
       }
-    } else {
+    } else if (!cpfNotInformed) {
       if (!validateCPF(cpf)) {
         setValidationError('CPF inválido.');
         return;
       }
     }
 
-    onSave(formData);
+    onSave({ ...formData, cpf: cpfNotInformed ? '' : formData.cpf });
   };
 
   return createPortal(
@@ -241,6 +244,7 @@ const CompanyModal = ({
             onClick={() => {
               setValidationError(null);
               setIsCpfValid(null);
+              setCpfNotInformed(false);
               setFormData((prev) => ({ ...prev, type: 'PJ', cpf: '' }));
             }}
             className={`pb-3 text-sm whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer ${
@@ -379,27 +383,53 @@ const CompanyModal = ({
                     />
                   </div>
                   <div className="sm:col-span-5 relative">
-                    <Input
-                      label="CPF"
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label htmlFor="pf-cpf-new" className="block text-xs font-medium text-slate-600">
+                        CPF
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-700 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={cpfNotInformed}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setCpfNotInformed(checked);
+                            setIsCpfValid(null);
+                            setValidationError(null);
+                            if (checked) {
+                              setFormData((prev) => ({ ...prev, cpf: '' }));
+                            }
+                          }}
+                          className="h-3.5 w-3.5 rounded border-slate-300 text-orange-600 focus:ring-orange-500 cursor-pointer"
+                        />
+                        <span>Não informado</span>
+                      </label>
+                    </div>
+                    <input
+                      id="pf-cpf-new"
+                      type="text"
                       name="cpf"
-                      placeholder="000.000.000-00"
-                      value={formData.cpf}
+                      placeholder={cpfNotInformed ? 'Não informado' : '000.000.000-00'}
+                      value={cpfNotInformed ? '' : formData.cpf}
                       onChange={handleChange}
                       onBlur={handleCpfBlur}
-                      required
-                      className={`font-mono tabular-nums pr-9 ${
-                        isCpfValid === false
-                          ? 'border-red-500'
-                          : isCpfValid === true
-                          ? 'border-emerald-500'
-                          : ''
+                      required={!cpfNotInformed}
+                      disabled={cpfNotInformed}
+                      className={`w-full px-3.5 py-2.5 rounded-lg border text-sm font-mono tabular-nums pr-9 outline-none transition-colors ${
+                        cpfNotInformed
+                          ? 'bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed'
+                          : isCpfValid === false
+                            ? 'bg-white border-red-500 text-slate-900 focus:border-red-500'
+                            : isCpfValid === true
+                              ? 'bg-white border-emerald-500 text-slate-900 focus:border-emerald-500'
+                              : 'bg-white border-slate-200 text-slate-900 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15'
                       }`}
                     />
-                    {isCpfValid === true && (
-                      <CheckCircleIcon className="absolute right-3 top-[34px] h-4 w-4 text-emerald-600" />
+                    {!cpfNotInformed && isCpfValid === true && (
+                      <CheckCircleIcon className="absolute right-3 top-[36px] h-4 w-4 text-emerald-600" />
                     )}
-                    {isCpfValid === false && (
-                      <ExclamationCircleIcon className="absolute right-3 top-[34px] h-4 w-4 text-red-600" />
+                    {!cpfNotInformed && isCpfValid === false && (
+                      <ExclamationCircleIcon className="absolute right-3 top-[36px] h-4 w-4 text-red-600" />
                     )}
                   </div>
                 </div>
@@ -745,7 +775,7 @@ const CompanyManagement: React.FC<CompanyManagementProps> = ({
 
                 <div className="hidden md:block text-right shrink-0">
                   <p className="text-xs font-mono tabular-nums text-slate-600">
-                    {company.type === 'PF' ? company.cpf || '—' : company.cnpj || '—'}
+                    {company.type === 'PF' ? company.cpf || 'Não informado' : company.cnpj || '—'}
                   </p>
                   <p className="text-xs text-slate-400">
                     {company.municipio ? `${company.municipio}${company.uf ? `/${company.uf}` : ''}` : 'Detalhes e preços'}

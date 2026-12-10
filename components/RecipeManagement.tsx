@@ -1,8 +1,18 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { IngredientUnit, Product, Recipe, RecipeIngredient } from '../types';
+import { Ingredient, IngredientUnit, Product, Recipe, RecipeIngredient } from '../types';
 import Button from './common/Button';
 import SaveSuccessPopup from './common/SaveSuccessPopup';
+import {
+  areUnitsCompatible,
+  calculateIngredientUsageCost,
+  calculateRecipeCost,
+  findCatalogIngredient,
+  formatCurrencyBRL,
+  formatSmartUnitCost,
+  getCompatibleUnits,
+  normalizeTextKey,
+} from '../src/lib/ingredientCosting';
 import {
   BookOpenIcon,
   MagnifyingGlassIcon,
@@ -11,14 +21,6 @@ import {
   TrashIcon,
   XMarkIcon,
 } from './Icons';
-
-const INGREDIENT_UNITS: { value: IngredientUnit; label: string }[] = [
-  { value: 'kg', label: 'kg' },
-  { value: 'g', label: 'g' },
-  { value: 'L', label: 'L' },
-  { value: 'ml', label: 'ml' },
-  { value: 'un', label: 'un' },
-];
 
 const formatIngredientQty = (qty: number, unit: IngredientUnit): string => {
   if (!Number.isFinite(qty)) return `0 ${unit}`;
@@ -39,14 +41,14 @@ const parseDecimalInput = (raw: string): number => {
 
 interface IngredientFormRow {
   id: string;
-  name: string;
+  ingredientId: string;
   quantity: string;
   unit: IngredientUnit;
 }
 
 const createEmptyIngredientRow = (): IngredientFormRow => ({
   id: `ing-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-  name: '',
+  ingredientId: '',
   quantity: '',
   unit: 'kg',
 });
@@ -55,9 +57,10 @@ const RecipeModal: React.FC<{
   recipe: Partial<Recipe>;
   products: Product[];
   existingRecipes: Recipe[];
+  catalogIngredients: Ingredient[];
   onSave: (recipe: Omit<Recipe, 'id'> | Recipe) => void;
   onClose: () => void;
-}> = ({ recipe, products, existingRecipes, onSave, onClose }) => {
+}> = ({ recipe, products, existingRecipes, catalogIngredients, onSave, onClose }) => {
   const isEditing = Boolean(recipe.id);
 
   const [productId, setProductId] = useState<string>(() => recipe.productId || '');
@@ -66,12 +69,19 @@ const RecipeModal: React.FC<{
   );
   const [ingredients, setIngredients] = useState<IngredientFormRow[]>(() => {
     if (recipe.ingredients && recipe.ingredients.length > 0) {
-      return recipe.ingredients.map((ing) => ({
-        id: ing.id,
-        name: ing.name,
-        quantity: String(ing.quantity).replace('.', ','),
-        unit: ing.unit,
-      }));
+      return recipe.ingredients.map((ing) => {
+        const matched = findCatalogIngredient(ing, catalogIngredients);
+        const unit =
+          matched && !areUnitsCompatible(ing.unit, matched.defaultUnit)
+            ? matched.defaultUnit
+            : ing.unit;
+        return {
+          id: ing.id,
+          ingredientId: matched?.id || '',
+          quantity: String(ing.quantity).replace('.', ','),
+          unit,
+        };
+      });
     }
     return [createEmptyIngredientRow()];
   });
@@ -84,7 +94,9 @@ const RecipeModal: React.FC<{
       .map((r) => r.productId)
   );
   const availableProducts = products.filter((p) => !usedProductIds.has(p.id));
-  const noAvailableProductsForNew = !isEditing && products.length > 0 && availableProducts.length === 0;
+  const noAvailableProductsForNew =
+    !isEditing && products.length > 0 && availableProducts.length === 0;
+  const noCatalogIngredients = catalogIngredients.length === 0;
 
   const handleAddIngredient = () => {
     setIngredients((prev) => [...prev, createEmptyIngredientRow()]);
@@ -97,15 +109,49 @@ const RecipeModal: React.FC<{
     });
   };
 
+  const handleIngredientSelect = (rowId: string, selectedIngredientId: string) => {
+    const selected = catalogIngredients.find((ci) => ci.id === selectedIngredientId);
+    setIngredients((prev) =>
+      prev.map((item) => {
+        if (item.id !== rowId) return item;
+        if (!selected) {
+          return { ...item, ingredientId: '' };
+        }
+        const nextUnit = areUnitsCompatible(item.unit, selected.defaultUnit)
+          ? item.unit
+          : selected.defaultUnit;
+        return {
+          ...item,
+          ingredientId: selected.id,
+          unit: nextUnit,
+        };
+      })
+    );
+  };
+
   const handleIngredientChange = (
     id: string,
-    field: 'name' | 'quantity' | 'unit',
+    field: 'quantity' | 'unit',
     value: string
   ) => {
     setIngredients((prev) =>
       prev.map((item) => (item.id === id ? { ...item, [field]: value } : item))
     );
   };
+
+  // Live cost calculation inside modal
+  const liveYield = Math.floor(Number(yieldInput));
+  const liveRowCosts = ingredients.map((row) => {
+    const catalog = catalogIngredients.find((ci) => ci.id === row.ingredientId);
+    const qty = parseDecimalInput(row.quantity);
+    if (!catalog || !Number.isFinite(qty) || qty <= 0) return null;
+    return calculateIngredientUsageCost(catalog, qty, row.unit);
+  });
+  const liveBatchCost = liveRowCosts.reduce<number>(
+    (acc, val) => (val !== null && Number.isFinite(val) ? acc + val : acc),
+    0
+  );
+  const liveUnitCost = liveYield > 0 ? liveBatchCost / liveYield : 0;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -123,31 +169,48 @@ const RecipeModal: React.FC<{
     }
 
     const validIngredients: RecipeIngredient[] = [];
+    const seenIngredientIds = new Set<string>();
+
     for (const row of ingredients) {
-      const trimmedName = row.name.trim();
       const parsedQty = parseDecimalInput(row.quantity);
-      const isRowCompletelyEmpty = !trimmedName && !row.quantity.trim();
+      const isRowCompletelyEmpty = !row.ingredientId && !row.quantity.trim();
       if (isRowCompletelyEmpty) continue;
 
-      if (!trimmedName) {
-        setModalError('Informe o nome de todos os ingredientes preenchidos.');
-        return;
-      }
-      if (isNaN(parsedQty) || parsedQty <= 0) {
-        setModalError(`Informe uma quantidade válida para o ingrediente "${trimmedName}".`);
+      const selectedCatalog = catalogIngredients.find((ci) => ci.id === row.ingredientId);
+      if (!selectedCatalog) {
+        setModalError('Selecione apenas ingredientes cadastrados na aba Ingredientes.');
         return;
       }
 
+      if (seenIngredientIds.has(selectedCatalog.id)) {
+        setModalError(`O ingrediente "${selectedCatalog.name}" foi adicionado mais de uma vez.`);
+        return;
+      }
+
+      if (isNaN(parsedQty) || parsedQty <= 0) {
+        setModalError(`Informe uma quantidade válida para "${selectedCatalog.name}".`);
+        return;
+      }
+
+      if (!areUnitsCompatible(row.unit, selectedCatalog.defaultUnit)) {
+        setModalError(
+          `A medida "${row.unit}" não é compatível com "${selectedCatalog.name}" (${selectedCatalog.defaultUnit}).`
+        );
+        return;
+      }
+
+      seenIngredientIds.add(selectedCatalog.id);
       validIngredients.push({
         id: row.id,
-        name: trimmedName,
+        ingredientId: selectedCatalog.id,
+        name: selectedCatalog.name,
         quantity: parsedQty,
         unit: row.unit,
       });
     }
 
     if (validIngredients.length === 0) {
-      setModalError('Adicione pelo menos um ingrediente com quantidade válida.');
+      setModalError('Adicione pelo menos um ingrediente cadastrado com quantidade válida.');
       return;
     }
 
@@ -169,7 +232,7 @@ const RecipeModal: React.FC<{
 
   return createPortal(
     <div
-      className="fixed inset-0 bg-slate-900/50 z-[100] flex items-center justify-center p-3 sm:p-4 backdrop-blur-[2px] animate-fade-in"
+      className="fixed inset-0 bg-slate-900/50 z-[100] flex items-center justify-center p-3 sm:p-4 backdrop-blur-[2px] animate-fade-in no-print"
       role="dialog"
       aria-modal="true"
       onClick={onClose}
@@ -191,7 +254,7 @@ const RecipeModal: React.FC<{
               {isEditing ? 'Editar Receita' : 'Nova Receita'}
             </h3>
             <p className="text-xs text-slate-500">
-              Cadastre os ingredientes e o rendimento em unidades/pães da receita
+              Selecione apenas ingredientes cadastrados com conversão inteligente de medidas e custo
             </p>
           </div>
           <button
@@ -219,6 +282,15 @@ const RecipeModal: React.FC<{
                 </p>
                 <p className="text-xs text-amber-800">
                   Para alterar uma receita existente, selecione-a diretamente na aba Receitas.
+                </p>
+              </div>
+            ) : noCatalogIngredients ? (
+              <div className="p-5 bg-amber-50 border border-amber-200 rounded-xl text-center space-y-1">
+                <p className="text-sm font-semibold text-amber-900">
+                  Nenhum ingrediente cadastrado
+                </p>
+                <p className="text-xs text-amber-800">
+                  Cadastre seus insumos na aba Ingredientes primeiro para poder montar as receitas.
                 </p>
               </div>
             ) : (
@@ -270,68 +342,86 @@ const RecipeModal: React.FC<{
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
                     <label className="block text-xs font-medium text-slate-600">
-                      Ingredientes da Receita
+                      Ingredientes da Receita (somente cadastrados)
                     </label>
-                    <span className="text-[11px] font-mono tabular-nums text-slate-400">
-                      {ingredients.length} linha(s)
-                    </span>
                   </div>
 
                   <div className="space-y-2">
-                    {ingredients.map((row, idx) => (
-                      <div
-                        key={row.id}
-                        className="flex flex-col sm:flex-row gap-2 sm:items-center bg-slate-50 p-2.5 rounded-xl border border-slate-200/70"
-                      >
-                        <input
-                          type="text"
-                          value={row.name}
-                          onChange={(e) => handleIngredientChange(row.id, 'name', e.target.value)}
-                          placeholder={`Ingrediente ${idx + 1} (ex: Farinha de Trigo)`}
-                          className="flex-1 bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-orange-500"
-                        />
+                    {ingredients.map((row, idx) => {
+                      const selectedCatalog = catalogIngredients.find(
+                        (ci) => ci.id === row.ingredientId
+                      );
+                      const compatibleUnits = selectedCatalog
+                        ? getCompatibleUnits(selectedCatalog.defaultUnit)
+                        : (['kg', 'g', 'L', 'ml', 'un'] as IngredientUnit[]);
+                      const rowCost = liveRowCosts[idx];
 
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            value={row.quantity}
-                            onChange={(e) =>
-                              handleIngredientChange(row.id, 'quantity', e.target.value)
-                            }
-                            placeholder="Qtd (ex: 5)"
-                            className="w-28 bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-right text-slate-900 placeholder:text-slate-400 outline-none focus:border-orange-500"
-                          />
-
+                      return (
+                        <div
+                          key={row.id}
+                          className="flex flex-col sm:flex-row gap-2 sm:items-center bg-slate-50 p-2.5 rounded-xl border border-slate-200/70"
+                        >
                           <select
-                            value={row.unit}
-                            onChange={(e) =>
-                              handleIngredientChange(
-                                row.id,
-                                'unit',
-                                e.target.value as IngredientUnit
-                              )
-                            }
-                            className="w-20 bg-white border border-slate-200 rounded-lg px-2 py-2 text-sm font-mono text-slate-800 outline-none focus:border-orange-500 cursor-pointer"
+                            value={row.ingredientId}
+                            onChange={(e) => handleIngredientSelect(row.id, e.target.value)}
+                            className="flex-1 bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 outline-none focus:border-orange-500 cursor-pointer"
                           >
-                            {INGREDIENT_UNITS.map((u) => (
-                              <option key={u.value} value={u.value}>
-                                {u.label}
+                            <option value="">Selecione o ingrediente...</option>
+                            {catalogIngredients.map((ci) => (
+                              <option key={ci.id} value={ci.id}>
+                                {ci.name} ({ci.defaultUnit})
                               </option>
                             ))}
                           </select>
 
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveIngredient(row.id)}
-                            className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer shrink-0"
-                            title="Remover ingrediente"
-                          >
-                            <TrashIcon className="h-4 w-4" />
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={row.quantity}
+                              onChange={(e) =>
+                                handleIngredientChange(row.id, 'quantity', e.target.value)
+                              }
+                              placeholder="Qtd"
+                              className="w-24 bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-sm font-mono tabular-nums text-right text-slate-900 placeholder:text-slate-400 outline-none focus:border-orange-500"
+                            />
+
+                            <select
+                              value={row.unit}
+                              disabled={!selectedCatalog}
+                              onChange={(e) =>
+                                handleIngredientChange(
+                                  row.id,
+                                  'unit',
+                                  e.target.value as IngredientUnit
+                                )
+                              }
+                              className="w-16 bg-white border border-slate-200 rounded-lg px-2 py-2 text-sm font-mono text-slate-800 outline-none focus:border-orange-500 cursor-pointer disabled:bg-slate-100 disabled:text-slate-400"
+                              title="Unidades compatíveis com a medida do ingrediente"
+                            >
+                              {compatibleUnits.map((u) => (
+                                <option key={u} value={u}>
+                                  {u}
+                                </option>
+                              ))}
+                            </select>
+
+                            <div className="w-20 text-right font-mono tabular-nums text-xs font-semibold text-slate-700 shrink-0">
+                              {rowCost !== null ? formatCurrencyBRL(rowCost) : '—'}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveIngredient(row.id)}
+                              className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer shrink-0"
+                              title="Remover ingrediente"
+                            >
+                              <TrashIcon className="h-4 w-4" />
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   <button
@@ -342,6 +432,22 @@ const RecipeModal: React.FC<{
                     <PlusIcon className="h-4 w-4" />
                     Adicionar Ingrediente
                   </button>
+                </div>
+
+                {/* Live Cost Preview Strip */}
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] text-slate-500">Custo Total da Receita</p>
+                    <p className="text-sm font-mono tabular-nums font-bold text-slate-900">
+                      {formatCurrencyBRL(liveBatchCost)}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[11px] text-slate-500">Custo por Unidade / Pão</p>
+                    <p className="text-sm font-mono tabular-nums font-bold text-orange-700">
+                      {liveYield > 0 ? `${formatSmartUnitCost(liveUnitCost)} / un` : 'Informe o rendimento'}
+                    </p>
+                  </div>
                 </div>
 
                 {/* Notes */}
@@ -365,7 +471,7 @@ const RecipeModal: React.FC<{
             <Button type="button" variant="secondary" onClick={onClose}>
               Cancelar
             </Button>
-            {products.length > 0 && !noAvailableProductsForNew && (
+            {products.length > 0 && !noAvailableProductsForNew && !noCatalogIngredients && (
               <Button type="submit">{isEditing ? 'Salvar Alterações' : 'Cadastrar Receita'}</Button>
             )}
           </div>
@@ -379,6 +485,7 @@ const RecipeModal: React.FC<{
 interface RecipeManagementProps {
   recipes: Recipe[];
   products: Product[];
+  catalogIngredients?: Ingredient[];
   onAdd: (recipe: Omit<Recipe, 'id'>) => void;
   onUpdate: (recipe: Recipe) => void;
   onDelete: (recipeId: string) => void;
@@ -387,6 +494,7 @@ interface RecipeManagementProps {
 const RecipeManagement: React.FC<RecipeManagementProps> = ({
   recipes,
   products,
+  catalogIngredients = [],
   onAdd,
   onUpdate,
   onDelete,
@@ -396,21 +504,15 @@ const RecipeManagement: React.FC<RecipeManagementProps> = ({
   const [expandedRecipeId, setExpandedRecipeId] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const normalizeSearchText = (text: string) =>
-    text
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
-
-  const normalizedQuery = normalizeSearchText(searchQuery.trim());
+  const normalizedQuery = normalizeTextKey(searchQuery);
 
   const filteredRecipes = recipes.filter((recipe) => {
     if (!normalizedQuery) return true;
     const product = products.find((p) => p.id === recipe.productId);
     const displayName = product?.name || recipe.productName;
     return (
-      normalizeSearchText(displayName).includes(normalizedQuery) ||
-      recipe.ingredients.some((ing) => normalizeSearchText(ing.name).includes(normalizedQuery))
+      normalizeTextKey(displayName).includes(normalizedQuery) ||
+      recipe.ingredients.some((ing) => normalizeTextKey(ing.name).includes(normalizedQuery))
     );
   });
 
@@ -457,10 +559,7 @@ const RecipeManagement: React.FC<RecipeManagementProps> = ({
         </Button>
       </div>
 
-      <SaveSuccessPopup
-        message={successMessage}
-        onClose={() => setSuccessMessage(null)}
-      />
+      <SaveSuccessPopup message={successMessage} onClose={() => setSuccessMessage(null)} />
 
       {/* Recipes List */}
       {recipes.length > 0 ? (
@@ -470,6 +569,7 @@ const RecipeManagement: React.FC<RecipeManagementProps> = ({
               const linkedProduct = products.find((p) => p.id === recipe.productId);
               const displayName = linkedProduct?.name || recipe.productName;
               const isExpanded = expandedRecipeId === recipe.id;
+              const costInfo = calculateRecipeCost(recipe, catalogIngredients);
 
               return (
                 <div key={recipe.id}>
@@ -484,16 +584,19 @@ const RecipeManagement: React.FC<RecipeManagementProps> = ({
                         <BookOpenIcon className="h-4 w-4" />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
                           <h3 className="text-sm font-semibold text-slate-900 truncate">
                             {displayName}
                           </h3>
                           <span className="text-xs font-mono tabular-nums font-semibold text-orange-700">
-                            Rende {recipe.yieldQuantity.toLocaleString('pt-BR')} pães / un
+                            Rende {recipe.yieldQuantity.toLocaleString('pt-BR')} un
+                          </span>
+                          <span className="text-xs font-mono tabular-nums font-semibold text-slate-700">
+                            Custo: {formatSmartUnitCost(costInfo.unitCost)} / un
                           </span>
                         </div>
                         <p className="text-xs text-slate-500 truncate mt-0.5">
-                          {recipe.ingredients
+                          {costInfo.items
                             .map(
                               (ing) =>
                                 `${ing.name} (${formatIngredientQty(ing.quantity, ing.unit)})`
@@ -504,6 +607,9 @@ const RecipeManagement: React.FC<RecipeManagementProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5 ml-12 sm:ml-0 shrink-0">
+                      <span className="text-xs font-mono tabular-nums text-slate-500 mr-2 hidden md:inline">
+                        Receita: {formatCurrencyBRL(costInfo.totalBatchCost)}
+                      </span>
                       <button
                         type="button"
                         onClick={(e) => {
@@ -556,10 +662,13 @@ const RecipeManagement: React.FC<RecipeManagementProps> = ({
                               <th className="py-2.5 px-4 text-xs font-medium text-slate-500 text-right">
                                 Quantidade
                               </th>
+                              <th className="py-2.5 px-4 text-xs font-medium text-slate-500 text-right">
+                                Custo
+                              </th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
-                            {recipe.ingredients.map((ing) => (
+                            {costInfo.items.map((ing) => (
                               <tr key={ing.id}>
                                 <td className="py-2.5 px-4 text-sm font-medium text-slate-800">
                                   {ing.name}
@@ -567,9 +676,25 @@ const RecipeManagement: React.FC<RecipeManagementProps> = ({
                                 <td className="py-2.5 px-4 text-sm font-mono tabular-nums text-slate-700 text-right">
                                   {formatIngredientQty(ing.quantity, ing.unit)}
                                 </td>
+                                <td className="py-2.5 px-4 text-sm font-mono tabular-nums font-semibold text-slate-900 text-right">
+                                  {ing.cost !== null ? formatCurrencyBRL(ing.cost) : '—'}
+                                </td>
                               </tr>
                             ))}
                           </tbody>
+                          <tfoot>
+                            <tr className="border-t border-slate-200 bg-slate-50/80">
+                              <td className="py-2.5 px-4 text-xs font-semibold text-slate-700">
+                                Total da Receita ({recipe.yieldQuantity.toLocaleString('pt-BR')} un)
+                              </td>
+                              <td className="py-2.5 px-4 text-xs font-mono tabular-nums font-semibold text-orange-700 text-right">
+                                {formatSmartUnitCost(costInfo.unitCost)} / un
+                              </td>
+                              <td className="py-2.5 px-4 text-sm font-mono tabular-nums font-bold text-slate-900 text-right">
+                                {formatCurrencyBRL(costInfo.totalBatchCost)}
+                              </td>
+                            </tr>
+                          </tfoot>
                         </table>
                       </div>
 
@@ -621,6 +746,7 @@ const RecipeManagement: React.FC<RecipeManagementProps> = ({
           recipe={modalRecipe}
           products={products}
           existingRecipes={recipes}
+          catalogIngredients={catalogIngredients}
           onSave={handleSave}
           onClose={() => setModalRecipe(null)}
         />

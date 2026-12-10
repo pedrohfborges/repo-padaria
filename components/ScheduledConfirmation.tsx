@@ -3,7 +3,6 @@ import { createPortal, flushSync } from 'react-dom';
 import { Company, IngredientUnit, Order, OrderItem, Product, Recipe, SystemSettings } from '../types';
 import Button from './common/Button';
 import Avatar from './common/Avatar';
-import SaveSuccessPopup from './common/SaveSuccessPopup';
 import {
   getProductionOrdersForDate,
   getSkippedProductionDrafts,
@@ -65,7 +64,7 @@ const EditOrderModal = ({ order, products, onSave, onClose }: any) => {
 
   return createPortal(
     <div
-      className="fixed inset-0 bg-slate-900/50 z-[100] flex items-center justify-center p-4 backdrop-blur-[2px] animate-fade-in"
+      className="fixed inset-0 bg-slate-900/50 z-[100] flex items-center justify-center p-4 backdrop-blur-[2px] animate-fade-in no-print"
       role="dialog"
       aria-modal="true"
       onClick={onClose}
@@ -241,7 +240,7 @@ const LaunchAdHocOrderModal = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 bg-slate-900/50 z-[100] flex items-center justify-center p-4 backdrop-blur-[2px] animate-fade-in"
+      className="fixed inset-0 bg-slate-900/50 z-[100] flex items-center justify-center p-4 backdrop-blur-[2px] animate-fade-in no-print"
       role="dialog"
       aria-modal="true"
       onClick={onClose}
@@ -423,6 +422,7 @@ const LaunchAdHocOrderModal = ({
   );
 };
 
+
 interface RecipePrintEntry {
   productName: string;
   totalQuantity: number;
@@ -437,15 +437,63 @@ interface RecipePrintEntry {
   notes?: string;
 }
 
-type ProductionPrintJob =
-  | { type: 'receipts'; items: any[]; id: number }
-  | {
-      type: 'recipes';
-      id: number;
-      date: string;
-      period: 'morning' | 'afternoon';
-      entries: RecipePrintEntry[];
-    };
+interface RecipePrintPage {
+  key: string;
+  date: string;
+  period: 'morning' | 'afternoon';
+  entries: RecipePrintEntry[];
+}
+
+interface ReceiptPrintPage {
+  key: string;
+  date: string;
+  period: 'morning' | 'afternoon';
+  items: any[];
+}
+
+type ProductionPrintData =
+  | { mode: 'recipes'; pages: RecipePrintPage[] }
+  | { mode: 'receipts'; pages: ReceiptPrintPage[] };
+
+const chunkPairs = <T,>(list: T[]): T[][] => {
+  const rows: T[][] = [];
+  for (let i = 0; i < list.length; i += 2) {
+    rows.push(list.slice(i, i + 2));
+  }
+  return rows;
+};
+
+const formatBrDateShort = (dateStr: string): string => {
+  if (!dateStr) return '';
+  const [y, m, d] = dateStr.split('-');
+  return `${d}/${m}/${y}`;
+};
+
+const addDaysToDateStr = (dateStr: string, days: number): string => {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + days, 12, 0, 0);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+};
+
+const getDateRange = (startStr: string, endStr: string, maxDays = 60): string[] => {
+  if (!startStr || !endStr || startStr > endStr) return [];
+  const [sy, sm, sd] = startStr.split('-').map(Number);
+  const [ey, em, ed] = endStr.split('-').map(Number);
+  const cur = new Date(sy, sm - 1, sd, 12, 0, 0);
+  const end = new Date(ey, em - 1, ed, 12, 0, 0);
+  const dates: string[] = [];
+  while (cur <= end && dates.length < maxDays) {
+    const yy = cur.getFullYear();
+    const mm = String(cur.getMonth() + 1).padStart(2, '0');
+    const dd = String(cur.getDate()).padStart(2, '0');
+    dates.push(`${yy}-${mm}-${dd}`);
+    cur.setDate(cur.getDate() + 1);
+  }
+  return dates;
+};
 
 const formatCalculatedIngredientQty = (qty: number): string => {
   if (!Number.isFinite(qty) || qty <= 0) return '0';
@@ -455,6 +503,338 @@ const formatCalculatedIngredientQty = (qty: number): string => {
     minimumFractionDigits: 0,
     maximumFractionDigits: rounded2 > 0 ? 2 : 3,
   });
+};
+
+const BulkPrintModal: React.FC<{
+  defaultStartDate: string;
+  defaultPeriod: 'morning' | 'afternoon';
+  buildPages: (
+    mode: 'recipes' | 'receipts',
+    startDate: string,
+    endDate: string,
+    periodFilter: 'morning' | 'afternoon' | 'both'
+  ) => ProductionPrintData;
+  onSyncPreview: (data: ProductionPrintData | null) => void;
+  onPrint: (
+    mode: 'recipes' | 'receipts',
+    startDate: string,
+    endDate: string,
+    periodFilter: 'morning' | 'afternoon' | 'both'
+  ) => void;
+  onClose: () => void;
+}> = ({ defaultStartDate, defaultPeriod, buildPages, onSyncPreview, onPrint, onClose }) => {
+  const [mode, setMode] = useState<'recipes' | 'receipts'>('recipes');
+  const [startDate, setStartDate] = useState<string>(defaultStartDate);
+  const [hasEndDate, setHasEndDate] = useState<boolean>(false);
+  const [endDate, setEndDate] = useState<string>(defaultStartDate);
+  const [periodFilter, setPeriodFilter] = useState<'morning' | 'afternoon' | 'both'>(defaultPeriod);
+
+  const effectiveEndDate = hasEndDate ? endDate : startDate;
+  const previewData = buildPages(mode, startDate, effectiveEndDate, periodFilter);
+  const previewPages = previewData.pages;
+
+  useEffect(() => {
+    onSyncPreview(previewPages.length > 0 ? previewData : null);
+  }, [mode, startDate, effectiveEndDate, periodFilter, previewPages.length]);
+
+  useEffect(() => {
+    return () => {
+      onSyncPreview(null);
+    };
+  }, []);
+
+  const formatBrDate = (dateStr: string) => {
+    if (!dateStr) return '';
+    const [y, m, d] = dateStr.split('-');
+    return `${d}/${m}/${y}`;
+  };
+
+  const handleEnableEndDate = () => {
+    const base = startDate || defaultStartDate;
+    setEndDate(addDaysToDateStr(base, 1));
+    setHasEndDate(true);
+  };
+
+  const handleRemoveEndDate = () => {
+    setHasEndDate(false);
+    setEndDate(startDate);
+  };
+
+  return createPortal(
+    <div
+      className="fixed inset-0 bg-slate-900/50 z-[100] flex items-center justify-center p-4 backdrop-blur-[2px] animate-fade-in no-print"
+      role="dialog"
+      aria-modal="true"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-xl max-h-[90dvh] flex flex-col bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden text-left"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center shrink-0">
+          <div>
+            <h3 className="text-base font-display font-semibold text-slate-900">Imprimir</h3>
+            <p className="text-xs text-slate-500">
+              Imprima receitas ou pedidos diários para um ou vários dias (cada dia/turno em uma folha)
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+          >
+            <XMarkIcon className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-5 overflow-y-auto flex-1">
+          {/* Mode toggle */}
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              O que deseja imprimir?
+            </label>
+            <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
+              <button
+                type="button"
+                onClick={() => setMode('recipes')}
+                className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  mode === 'recipes'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <BookOpenIcon className="h-4 w-4" />
+                Receitas
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('receipts')}
+                className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  mode === 'receipts'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <PrinterIcon className="h-4 w-4" />
+                Pedidos Diários
+              </button>
+            </div>
+          </div>
+
+          {/* Date / Date Range */}
+          <div className="grid grid-cols-2 gap-3 items-end">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                {hasEndDate ? 'Data Inicial' : 'Data'}
+              </label>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => {
+                  const nextStart = e.target.value;
+                  setStartDate(nextStart);
+                  if (!hasEndDate || (endDate && nextStart > endDate)) {
+                    setEndDate(nextStart);
+                  }
+                }}
+                className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 outline-none focus:border-orange-500"
+              />
+            </div>
+
+            {hasEndDate ? (
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-medium text-slate-600">Data Final</label>
+                  <button
+                    type="button"
+                    onClick={handleRemoveEndDate}
+                    className="text-[11px] font-medium text-slate-400 hover:text-red-600 transition-colors cursor-pointer"
+                    title="Remover data final"
+                  >
+                    Remover
+                  </button>
+                </div>
+                <input
+                  type="date"
+                  value={endDate}
+                  min={startDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 outline-none focus:border-orange-500"
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">
+                  Data Final (opcional)
+                </label>
+                <button
+                  type="button"
+                  onClick={handleEnableEndDate}
+                  className="w-full h-[38px] border border-dashed border-slate-300 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-50 hover:border-orange-400 hover:text-orange-600 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <PlusIcon className="h-4 w-4" />
+                  Adicionar Data Final
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Shift Selector */}
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1.5">Turno</label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: 'morning' as const, label: 'Manhã' },
+                { id: 'afternoon' as const, label: 'Tarde' },
+                { id: 'both' as const, label: 'Manhã e Tarde' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setPeriodFilter(opt.id)}
+                  className={`py-2 px-3 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                    periodFilter === opt.id
+                      ? 'bg-orange-50 border-orange-500 text-orange-700 font-semibold'
+                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Detailed Preview / Review */}
+          <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-700">
+                {mode === 'recipes' ? 'Prévia da Receita' : 'Prévia dos Pedidos Diários'}
+              </span>
+              <span className="text-xs font-mono tabular-nums font-semibold text-orange-700">
+                {previewPages.length} {previewPages.length === 1 ? 'folha' : 'folhas'}
+              </span>
+            </div>
+
+            {previewPages.length === 0 ? (
+              <p className="text-xs text-slate-500 py-2">
+                {mode === 'recipes'
+                  ? 'Nenhuma receita encontrada para os pedidos neste período. Verifique as datas ou cadastre receitas na aba Receitas.'
+                  : 'Nenhum pedido programado ou avulso encontrado neste período.'}
+              </p>
+            ) : previewData.mode === 'recipes' ? (
+              <div className="max-h-64 overflow-y-auto space-y-2.5 pr-0.5">
+                {previewData.pages.map((page, pageIdx) => (
+                  <div
+                    key={page.key}
+                    className="bg-white border border-slate-200/80 rounded-lg overflow-hidden"
+                  >
+                    <div className="px-3 py-1.5 bg-slate-100/80 border-b border-slate-200/70 flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                      <span>
+                        Folha {pageIdx + 1} · {formatBrDate(page.date)} ·{' '}
+                        {page.period === 'morning' ? 'Manhã' : 'Tarde'}
+                      </span>
+                      <span className="font-mono tabular-nums text-slate-500">
+                        {page.entries.length}{' '}
+                        {page.entries.length === 1 ? 'produto' : 'produtos'}
+                      </span>
+                    </div>
+
+                    <div className="divide-y divide-slate-100">
+                      {page.entries.map((entry) => (
+                        <div key={entry.productName} className="p-3 space-y-2">
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <span className="text-xs font-bold text-slate-900">
+                              {entry.productName}
+                            </span>
+                            <span className="text-[11px] font-mono tabular-nums font-semibold text-orange-700">
+                              {entry.batchYield !== entry.totalQuantity
+                                ? `Pedidos: ${entry.totalQuantity.toLocaleString('pt-BR')} un · Receita para: ${entry.batchYield.toLocaleString('pt-BR')} un`
+                                : `Receita para: ${entry.batchYield.toLocaleString('pt-BR')} un`}
+                            </span>
+                          </div>
+
+                          <div className="border border-slate-200/80 rounded-md overflow-hidden">
+                            <table className="w-full text-left border-collapse">
+                              <tbody className="divide-y divide-slate-100">
+                                {entry.ingredients.map((ing) => (
+                                  <tr key={ing.id} className="text-xs">
+                                    <td className="py-1.5 px-2.5 font-medium text-slate-700">
+                                      {ing.name}
+                                    </td>
+                                    <td className="py-1.5 px-2.5 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                                      {formatCalculatedIngredientQty(ing.quantity)} {ing.unit}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="max-h-64 overflow-y-auto space-y-2.5 pr-0.5">
+                {previewData.pages.map((page, pageIdx) => (
+                  <div
+                    key={page.key}
+                    className="bg-white border border-slate-200/80 rounded-lg overflow-hidden"
+                  >
+                    <div className="px-3 py-1.5 bg-slate-100/80 border-b border-slate-200/70 flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                      <span>
+                        Folha {pageIdx + 1} · {formatBrDate(page.date)} ·{' '}
+                        {page.period === 'morning' ? 'Manhã' : 'Tarde'}
+                      </span>
+                      <span className="font-mono tabular-nums text-slate-500">
+                        {page.items.length}{' '}
+                        {page.items.length === 1 ? 'cliente' : 'clientes'}
+                      </span>
+                    </div>
+
+                    <div className="divide-y divide-slate-100">
+                      {page.items.map((item) => (
+                        <div
+                          key={item.order.id}
+                          className="px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs"
+                        >
+                          <span className="font-semibold text-slate-800 truncate">
+                            {item.company.name}
+                          </span>
+                          <span className="text-[11px] font-mono tabular-nums text-slate-600">
+                            {item.order.items
+                              .map((it: any) => `${it.quantity}x ${it.productName}`)
+                              .join(' · ')}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="px-6 py-4 border-t border-slate-100 flex flex-wrap justify-end gap-2.5 shrink-0">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            disabled={previewPages.length === 0}
+            onClick={() => onPrint(mode, startDate, effectiveEndDate, periodFilter)}
+            title="Imprimir com cada dia/turno em uma folha separada (Ctrl+P)"
+          >
+            <PrinterIcon className="h-4 w-4" />
+            Imprimir ({previewPages.length} {previewPages.length === 1 ? 'Folha' : 'Folhas'})
+          </Button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
 };
 
 interface ScheduledConfirmationProps {
@@ -479,24 +859,17 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
   period,
 }) => {
   const [editingItem, setEditingItem] = useState<any | null>(null);
-  const [printJob, setPrintJob] = useState<ProductionPrintJob | null>(null);
-  const [recipePrintNotice, setRecipePrintNotice] = useState<string | null>(null);
+  const [isBulkPrintOpen, setIsBulkPrintOpen] = useState(false);
+  const [printJob, setPrintJob] = useState<ProductionPrintData | null>(null);
+  const [modalPreviewPrintData, setModalPreviewPrintData] = useState<ProductionPrintData | null>(
+    null
+  );
   const [isAddingAdHoc, setIsAddingAdHoc] = useState(false);
   const [adHocDefaults, setAdHocDefaults] = useState<{
     date: string;
     period: 'morning' | 'afternoon';
   }>({ date: '', period: 'morning' });
   const [completedExpanded, setCompletedExpanded] = useState(true);
-
-  useEffect(() => {
-    const handleAfterPrint = () => {
-      setPrintJob(null);
-    };
-    window.addEventListener('afterprint', handleAfterPrint);
-    return () => {
-      window.removeEventListener('afterprint', handleAfterPrint);
-    };
-  }, []);
 
   const getLocalDateString = (offset = 0): string => getLocalDateStr(offset);
 
@@ -506,8 +879,6 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
     const dateObj = new Date(Number(year), Number(month) - 1, Number(day));
     return dateObj.toLocaleDateString('pt-BR', {
       weekday: 'long',
-      day: '2-digit',
-      month: 'long',
     });
   };
 
@@ -709,25 +1080,16 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
     return Array.from(groupedMap.values());
   };
 
-  const triggerPrint = (itemsToPrint: any[]) => {
-    if (itemsToPrint.length === 0) return;
-    const consolidatedItems = consolidatePrintItems(itemsToPrint);
-    flushSync(() => {
-      setPrintJob({
-        type: 'receipts',
-        id: Date.now(),
-        items: consolidatedItems,
-      });
-    });
-    window.focus();
-    window.print();
-  };
+  const normalizeProductName = (s: string) =>
+    s
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toLowerCase();
 
-  const handlePrintDailyRecipes = () => {
-    if (selectedDateAll.length === 0) return;
-
+  const buildRecipeEntriesForOrders = (ordersForShift: any[]): RecipePrintEntry[] => {
     const totalsByProduct = new Map<string, number>();
-    selectedDateAll.forEach((item) => {
+    ordersForShift.forEach((item) => {
       item.order.items.forEach((it: any) => {
         const name = (it.productName || '').trim();
         if (!name || !it.quantity || it.quantity <= 0) return;
@@ -735,23 +1097,16 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
       });
     });
 
-    const normalizeName = (s: string) =>
-      s
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .trim()
-        .toLowerCase();
-
     const entries: RecipePrintEntry[] = [];
 
     totalsByProduct.forEach((totalQuantity, productName) => {
       const matchedProduct = products.find(
-        (p) => normalizeName(p.name) === normalizeName(productName)
+        (p) => normalizeProductName(p.name) === normalizeProductName(productName)
       );
       const matchedRecipe = recipes.find(
         (r) =>
           (matchedProduct && r.productId === matchedProduct.id) ||
-          normalizeName(r.productName) === normalizeName(productName)
+          normalizeProductName(r.productName) === normalizeProductName(productName)
       );
 
       if (!matchedRecipe || !matchedRecipe.yieldQuantity || matchedRecipe.yieldQuantity <= 0) {
@@ -760,7 +1115,7 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
 
       const rawFactor = totalQuantity / matchedRecipe.yieldQuantity;
       const isFlourKg = (ing: { name: string; unit: IngredientUnit }) =>
-        ing.unit === 'kg' && normalizeName(ing.name).includes('farinha');
+        ing.unit === 'kg' && normalizeProductName(ing.name).includes('farinha');
 
       const primaryFlour = matchedRecipe.ingredients.find(
         (ing) => isFlourKg(ing) && ing.quantity > 0
@@ -792,27 +1147,147 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
       });
     });
 
-    if (entries.length === 0) {
-      setRecipePrintNotice(
-        'Nenhum produto deste turno possui receita cadastrada. Cadastre as receitas na aba Receitas.'
-      );
-      return;
-    }
-
     entries.sort((a, b) => a.productName.localeCompare(b.productName));
+    return entries;
+  };
+
+  const triggerPrint = (itemsToPrint: any[]) => {
+    if (itemsToPrint.length === 0) return;
+    const consolidatedItems = consolidatePrintItems(itemsToPrint);
+    const pageMap = new Map<string, ReceiptPrintPage>();
+    consolidatedItems.forEach((it) => {
+      const p: 'morning' | 'afternoon' = it.order.period === 'afternoon' ? 'afternoon' : 'morning';
+      const key = `${it.order.date}__${p}`;
+      const existingPage = pageMap.get(key);
+      if (existingPage) {
+        existingPage.items.push(it);
+      } else {
+        pageMap.set(key, {
+          key,
+          date: it.order.date,
+          period: p,
+          items: [it],
+        });
+      }
+    });
+
+    const pages = Array.from(pageMap.values());
+    if (pages.length === 0) return;
 
     flushSync(() => {
-      setPrintJob({
-        type: 'recipes',
-        id: Date.now(),
-        date: selectedDate,
-        period: selectedPeriod,
-        entries,
-      });
+      setPrintJob({ mode: 'receipts', pages });
     });
-    window.focus();
     window.print();
   };
+
+  const buildBulkPagesData = (
+    mode: 'recipes' | 'receipts',
+    startDate: string,
+    endDate: string,
+    periodFilter: 'morning' | 'afternoon' | 'both'
+  ): ProductionPrintData => {
+    const dates = getDateRange(startDate, endDate);
+    const periods: ('morning' | 'afternoon')[] =
+      periodFilter === 'both' ? ['morning', 'afternoon'] : [periodFilter];
+
+    if (mode === 'recipes') {
+      const pages: RecipePrintPage[] = [];
+      dates.forEach((dateStr) => {
+        periods.forEach((p) => {
+          const ordersForShift = getTodoItemsForPeriod(dateStr, p);
+          if (ordersForShift.length === 0) return;
+          const entries = buildRecipeEntriesForOrders(ordersForShift);
+          if (entries.length === 0) return;
+          pages.push({
+            key: `${dateStr}__${p}`,
+            date: dateStr,
+            period: p,
+            entries,
+          });
+        });
+      });
+      return { mode: 'recipes' as const, pages };
+    } else {
+      const pages: ReceiptPrintPage[] = [];
+      dates.forEach((dateStr) => {
+        periods.forEach((p) => {
+          const ordersForShift = getTodoItemsForPeriod(dateStr, p);
+          if (ordersForShift.length === 0) return;
+          const consolidated = consolidatePrintItems(ordersForShift);
+          if (consolidated.length === 0) return;
+          pages.push({
+            key: `${dateStr}__${p}`,
+            date: dateStr,
+            period: p,
+            items: consolidated,
+          });
+        });
+      });
+      return { mode: 'receipts' as const, pages };
+    }
+  };
+
+  const handleBulkPrint = (
+    mode: 'recipes' | 'receipts',
+    startDate: string,
+    endDate: string,
+    periodFilter: 'morning' | 'afternoon' | 'both'
+  ) => {
+    const result = buildBulkPagesData(mode, startDate, endDate, periodFilter);
+    if (result.pages.length === 0) return;
+
+    flushSync(() => {
+      setPrintJob(result);
+      setIsBulkPrintOpen(false);
+    });
+    window.print();
+  };
+
+  useEffect(() => {
+    const handleAfterPrint = () => {
+      setPrintJob(null);
+    };
+    window.addEventListener('afterprint', handleAfterPrint);
+    return () => window.removeEventListener('afterprint', handleAfterPrint);
+  }, []);
+
+  const defaultDayPrintData: ProductionPrintData | null =
+    selectedDateAll.length > 0
+      ? {
+          mode: 'receipts',
+          pages: [
+            {
+              key: `${selectedDate}__${selectedPeriod}`,
+              date: selectedDate,
+              period: selectedPeriod,
+              items: consolidatePrintItems(selectedDateAll),
+            },
+          ],
+        }
+      : null;
+
+  const activePrintData: ProductionPrintData | null =
+    printJob ?? (isBulkPrintOpen ? modalPreviewPrintData : null) ?? defaultDayPrintData;
+
+  const hasActivePrintPages = Boolean(activePrintData && activePrintData.pages.length > 0);
+
+  useEffect(() => {
+    if (hasActivePrintPages) {
+      document.body.classList.add('has-production-print-sheet');
+    } else {
+      document.body.classList.remove('has-production-print-sheet');
+    }
+    return () => {
+      document.body.classList.remove('has-production-print-sheet');
+    };
+  }, [hasActivePrintPages]);
+
+  const bakeryPrintName =
+    settings?.companyName && settings.companyName !== 'Engenho do Pão'
+      ? settings.companyName
+      : 'Padaria Engenho do Pão Ltda';
+  const bakeryPrintPhone =
+    settings?.phone && settings.phone !== '(11) 99999-9999' ? settings.phone : '3024-6819';
 
   const handlePrintIndividual = (item: any) => {
     const normalizedName = item.company.name.trim().toLowerCase();
@@ -824,10 +1299,6 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
         x.order.period === item.order.period
     );
     triggerPrint(sameClientItems.length > 0 ? sameClientItems : [item]);
-  };
-
-  const handlePrintColumn = (columnItems: any[]) => {
-    triggerPrint(columnItems);
   };
 
   const handleSaveEdit = (newItems: any[]) => {
@@ -891,24 +1362,9 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
     setIsAddingAdHoc(true);
   };
 
-  const formatReadableDatePrint = (dateStr: string) => {
-    if (!dateStr) return '';
-    const [year, month, day] = dateStr.split('-');
-    return `${day}/${month}/${year}`;
-  };
-
-  const totalCount = selectedDatePending.length + selectedDateConfirmed.length;
-
   return (
     <>
       <div className="space-y-6 animate-fade-in no-print">
-        <SaveSuccessPopup
-          variant="error"
-          title="Receita não encontrada"
-          message={recipePrintNotice}
-          onClose={() => setRecipePrintNotice(null)}
-        />
-
         {editingItem && (
           <EditOrderModal
             order={editingItem}
@@ -929,6 +1385,17 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
           />
         )}
 
+        {isBulkPrintOpen && (
+          <BulkPrintModal
+            defaultStartDate={selectedDate}
+            defaultPeriod={selectedPeriod}
+            buildPages={buildBulkPagesData}
+            onSyncPreview={setModalPreviewPrintData}
+            onPrint={handleBulkPrint}
+            onClose={() => setIsBulkPrintOpen(false)}
+          />
+        )}
+
         {/* Unified Toolbar + Underline Shift Tabs */}
         <div className="space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -943,12 +1410,8 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
                 />
               </div>
 
-              <span className="text-xs text-slate-500 capitalize truncate">
+              <span className="text-xs text-slate-500 capitalize whitespace-nowrap">
                 {formatReadableDate(selectedDate)}
-                <span aria-hidden="true" className="mx-1.5">·</span>
-                <span className="font-mono tabular-nums font-medium text-slate-700">
-                  {selectedDatePending.length} pendente(s)
-                </span>
               </span>
             </div>
 
@@ -956,34 +1419,20 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
               <Button
                 variant="secondary"
                 className="px-3 py-2 text-xs whitespace-nowrap shrink-0"
+                onClick={() => setIsBulkPrintOpen(true)}
+                title="Imprimir receitas ou pedidos diários"
+              >
+                <PrinterIcon className="h-4 w-4 shrink-0" />
+                Imprimir
+              </Button>
+
+              <Button
+                variant="secondary"
+                className="px-3 py-2 text-xs whitespace-nowrap shrink-0"
                 onClick={() => handleOpenAdHoc(selectedDate, selectedPeriod)}
               >
                 <PlusIcon className="h-4 w-4 shrink-0" />
                 Adicionar Pedido
-              </Button>
-
-              <Button
-                variant="secondary"
-                className="px-3 py-2 text-xs whitespace-nowrap shrink-0"
-                onClick={handlePrintDailyRecipes}
-                disabled={totalCount === 0}
-                title="Imprimir receita calculada para a produção deste turno"
-              >
-                <BookOpenIcon className="h-4 w-4 shrink-0" />
-                Imprimir Receita
-              </Button>
-
-              <Button
-                variant="secondary"
-                className="px-3 py-2 text-xs whitespace-nowrap shrink-0"
-                onClick={() =>
-                  handlePrintColumn(selectedDatePending.concat(selectedDateConfirmed))
-                }
-                disabled={totalCount === 0}
-                title="Imprimir notinhas de todos os pedidos deste turno"
-              >
-                <PrinterIcon className="h-4 w-4 shrink-0" />
-                Imprimir Notinhas
               </Button>
 
               <Button
@@ -1188,453 +1637,170 @@ const ScheduledConfirmation: React.FC<ScheduledConfirmationProps> = ({
         </div>
       </div>
 
-      {/* Print Layout (2-Column Receipt Cards Grid for A4) */}
-      <style
-        dangerouslySetInnerHTML={{
-          __html: `
-          .production-print-sheet {
-            display: none;
-          }
-          @media print {
-            @page {
-              size: A4 portrait;
-              margin: 10mm;
-            }
-            html, body {
-              margin: 0 !important;
-              padding: 0 !important;
-              background: #ffffff !important;
-              color: #000000 !important;
-              overflow: visible !important;
-              height: auto !important;
-              -webkit-print-color-adjust: exact;
-              print-color-adjust: exact;
-            }
-            #root, main, .flex-1, .overflow-y-auto {
-              overflow: visible !important;
-              height: auto !important;
-              display: block !important;
-              background: #ffffff !important;
-              padding: 0 !important;
-              margin: 0 !important;
-            }
-            .no-print {
-              display: none !important;
-            }
-            .production-print-sheet {
-              display: block !important;
-              width: 100% !important;
-              background: #ffffff !important;
-              color: #000000 !important;
-            }
-            .print-receipt-grid {
-              display: flex !important;
-              flex-wrap: wrap !important;
-              justify-content: space-between !important;
-              align-items: flex-start !important;
-              width: 100% !important;
-            }
-            .print-receipt-card {
-              break-inside: avoid !important;
-              page-break-inside: avoid !important;
-              width: 48.5% !important;
-              margin-bottom: 7mm !important;
-              background: #ffffff !important;
-              box-sizing: border-box !important;
-            }
-            .print-recipe-grid {
-              display: flex !important;
-              flex-wrap: wrap !important;
-              justify-content: space-between !important;
-              align-items: flex-start !important;
-              width: 100% !important;
-            }
-            .print-recipe-card {
-              break-inside: avoid !important;
-              page-break-inside: avoid !important;
-              width: 48% !important;
-              margin-bottom: 10mm !important;
-              background: #ffffff !important;
-              box-sizing: border-box !important;
-            }
-          }
-        `,
-        }}
-      />
-      <div className="production-print-sheet">
-        {printJob?.type === 'recipes' && (
-          <div style={{ fontFamily: 'Arial, Helvetica, sans-serif', color: '#000' }}>
-            <div
-              style={{
-                fontSize: '10pt',
-                fontWeight: 700,
-                marginBottom: '6mm',
-                paddingBottom: '2mm',
-                borderBottom: '1px solid #000',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <span>RECEITA DE PRODUÇÃO</span>
-              <span>
-                {formatReadableDatePrint(printJob.date)} ·{' '}
-                {printJob.period === 'morning' ? 'MANHÃ' : 'TARDE'}
-              </span>
-            </div>
-
-            <div className="print-recipe-grid">
-              {printJob.entries.map((entry) => (
-                <div key={entry.productName} className="print-recipe-card">
-                  <table
-                    style={{
-                      width: '100%',
-                      borderCollapse: 'collapse',
-                      border: '1.5px solid #000',
-                    }}
-                  >
-                    <thead>
-                      <tr>
-                        <th
-                          colSpan={2}
-                          style={{
-                            border: '1.5px solid #000',
-                            padding: '6px 8px',
-                            textAlign: 'center',
-                          }}
-                        >
-                          <div
-                            style={{
-                              fontWeight: 800,
-                              fontSize: '17pt',
-                              lineHeight: 1.15,
-                              letterSpacing: '0.02em',
-                            }}
-                          >
-                            {entry.productName.toUpperCase()}
-                          </div>
-                          <div
-                            style={{
-                              fontSize: '9.5pt',
-                              fontWeight: 600,
-                              marginTop: '2px',
-                            }}
-                          >
-                            {formatReadableDatePrint(printJob.date)} ·{' '}
-                            {printJob.period === 'morning' ? 'MANHÃ' : 'TARDE'}
-                          </div>
-                          <div
-                            style={{
-                              fontSize: '9.5pt',
-                              fontWeight: 700,
-                              marginTop: '2px',
-                            }}
-                          >
-                            {entry.batchYield !== entry.totalQuantity
-                              ? `Pedidos: ${entry.totalQuantity.toLocaleString('pt-BR')} un · Receita para: ${entry.batchYield.toLocaleString('pt-BR')} un`
-                              : `Receita para: ${entry.batchYield.toLocaleString('pt-BR')} un`}
-                          </div>
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {entry.ingredients.map((ing) => (
-                        <tr key={ing.id}>
-                          <td
-                            style={{
-                              width: '58%',
-                              border: '1.5px solid #000',
-                              padding: '5px 8px',
-                              fontWeight: 700,
-                              fontSize: '13pt',
-                              textAlign: 'left',
-                              wordBreak: 'break-word',
-                            }}
-                          >
-                            {ing.name.toUpperCase()}
-                          </td>
-                          <td
-                            style={{
-                              width: '42%',
-                              border: '1.5px solid #000',
-                              padding: '5px 8px',
-                              fontWeight: 700,
-                              fontSize: '13pt',
-                              textAlign: 'right',
-                              fontVariantNumeric: 'tabular-nums',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {formatCalculatedIngredientQty(ing.quantity)}{' '}
-                            <span style={{ fontSize: '10pt', fontWeight: 600 }}>{ing.unit}</span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-
-                  {entry.notes && (
-                    <div
-                      style={{
-                        marginTop: '4px',
-                        fontSize: '9pt',
-                        lineHeight: 1.3,
-                      }}
-                    >
-                      <strong>Obs:</strong> {entry.notes}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {printJob?.type === 'receipts' && (
-          <div className="print-receipt-grid">
-            {printJob.items.map((item) => {
-            const readableDateStr = formatReadableDatePrint(item.order.date);
-            const bakeryName =
-              settings?.companyName && settings.companyName !== 'Engenho do Pão'
-                ? settings.companyName
-                : 'Padaria Engenho do Pão Ltda';
-            const bakeryPhone =
-              settings?.phone && settings.phone !== '(11) 99999-9999'
-                ? settings.phone
-                : '3024-6819';
-
-            return (
-              <div key={item.order.id} className="print-receipt-card">
-                <div
-                  style={{
-                    width: '100%',
-                    boxSizing: 'border-box',
-                    border: '2px solid #000',
-                    fontFamily: 'Arial, Helvetica, sans-serif',
-                    color: '#000',
-                    fontSize: '10pt',
-                    lineHeight: 1.35,
-                    backgroundColor: '#fff',
-                  }}
-                >
-                  {/* Header: Padaria */}
-                  <div
-                    style={{
-                      borderBottom: '1.5px solid #000',
-                      padding: '4px 6px',
-                      textAlign: 'center',
-                      fontWeight: 700,
-                      fontSize: '11pt',
-                    }}
-                  >
-                    {bakeryName}
-                  </div>
-
-                  {/* Telefone */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      width: '100%',
-                      boxSizing: 'border-box',
-                      borderBottom: '1.5px solid #000',
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: '30%',
-                        flexShrink: 0,
-                        borderRight: '1.5px solid #000',
-                        padding: '3px 6px',
-                        boxSizing: 'border-box',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      Telefone
-                    </div>
-                    <div
-                      style={{
-                        width: '70%',
-                        flex: 1,
-                        padding: '3px 6px',
-                        boxSizing: 'border-box',
-                        minWidth: 0,
-                      }}
-                    >
-                      {bakeryPhone}
-                    </div>
-                  </div>
-
-                  {/* Cliente */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      width: '100%',
-                      boxSizing: 'border-box',
-                      borderBottom: '1.5px solid #000',
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: '30%',
-                        flexShrink: 0,
-                        borderRight: '1.5px solid #000',
-                        padding: '3px 6px',
-                        boxSizing: 'border-box',
-                      }}
-                    >
-                      Cliente
-                    </div>
-                    <div
-                      style={{
-                        width: '70%',
-                        flex: 1,
-                        padding: '3px 6px',
-                        boxSizing: 'border-box',
-                        textAlign: 'center',
-                        fontWeight: 700,
-                        fontSize: '10.5pt',
-                        minWidth: 0,
-                        wordBreak: 'break-word',
-                      }}
-                    >
-                      {item.company.name.toUpperCase()}
-                    </div>
-                  </div>
-
-                  {/* Data */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      width: '100%',
-                      boxSizing: 'border-box',
-                      borderBottom: '1.5px solid #000',
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: '30%',
-                        flexShrink: 0,
-                        borderRight: '1.5px solid #000',
-                        padding: '3px 6px',
-                        boxSizing: 'border-box',
-                      }}
-                    >
-                      Data
-                    </div>
-                    <div
-                      style={{
-                        width: '70%',
-                        flex: 1,
-                        padding: '3px 6px',
-                        boxSizing: 'border-box',
-                        textAlign: 'center',
-                        fontWeight: 700,
-                        minWidth: 0,
-                      }}
-                    >
-                      {readableDateStr} · {item.order.period === 'morning' ? 'MANHÃ' : 'TARDE'}
-                    </div>
-                  </div>
-
-                  {/* Descrição */}
-                  <div
-                    style={{
-                      borderBottom: '1.5px solid #000',
-                      padding: '3px 6px',
-                      textAlign: 'center',
-                      fontWeight: 700,
-                      fontSize: '10.5pt',
-                    }}
-                  >
-                    Descrição
-                  </div>
-
-                  {/* Quant. | Produto */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      width: '100%',
-                      boxSizing: 'border-box',
-                      borderBottom: '1.5px solid #000',
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: '30%',
-                        flexShrink: 0,
-                        borderRight: '1.5px solid #000',
-                        padding: '3px 6px',
-                        boxSizing: 'border-box',
-                        textAlign: 'center',
-                      }}
-                    >
-                      Quant.
-                    </div>
-                    <div
-                      style={{
-                        width: '70%',
-                        flex: 1,
-                        padding: '3px 6px',
-                        boxSizing: 'border-box',
-                        textAlign: 'center',
-                        minWidth: 0,
-                      }}
-                    >
-                      Produto
-                    </div>
-                  </div>
-
-                  {/* Itens */}
-                  {item.order.items.map((it: any, idx: number) => {
-                    const isLast = idx === item.order.items.length - 1;
-                    return (
-                      <div
-                        key={idx}
-                        style={{
-                          display: 'flex',
-                          width: '100%',
-                          boxSizing: 'border-box',
-                          borderBottom: isLast ? 'none' : '1.5px solid #000',
-                        }}
-                      >
-                        <div
-                          style={{
-                            width: '30%',
-                            flexShrink: 0,
-                            borderRight: '1.5px solid #000',
-                            padding: '3px 6px',
-                            boxSizing: 'border-box',
-                            textAlign: 'right',
-                            fontWeight: 700,
-                            fontVariantNumeric: 'tabular-nums',
-                          }}
-                        >
-                          {it.quantity}
-                        </div>
-                        <div
-                          style={{
-                            width: '70%',
-                            flex: 1,
-                            padding: '3px 6px',
-                            boxSizing: 'border-box',
-                            textAlign: 'left',
-                            fontWeight: 500,
-                            minWidth: 0,
-                            wordBreak: 'break-word',
-                          }}
-                        >
-                          {it.productName}
-                        </div>
+      {hasActivePrintPages &&
+        activePrintData &&
+        createPortal(
+          <div className="hidden production-print-sheet">
+            {activePrintData.mode === 'receipts'
+              ? activePrintData.pages.map((page) => (
+                  <section key={page.key} className="production-print-page">
+                    {chunkPairs(page.items).map((pair, rowIdx) => (
+                      <div key={rowIdx} className="production-print-row">
+                        {pair.map((item, slotIdx) => {
+                          const readableDate = formatBrDateShort(item.order.date);
+                          const periodLabel =
+                            item.order.period === 'afternoon' ? 'TARDE' : 'MANHÃ';
+                          return (
+                            <div
+                              key={item.order.id}
+                              className={`production-print-slot ${
+                                slotIdx === 0 ? 'production-print-slot-left' : ''
+                              }`}
+                            >
+                              <table className="w-full border-collapse border-[1.5px] border-black table-fixed text-black">
+                                <tbody>
+                                  <tr>
+                                    <th
+                                      colSpan={2}
+                                      className="border border-black px-1.5 py-1 text-[13px] font-bold text-center"
+                                    >
+                                      {bakeryPrintName}
+                                    </th>
+                                  </tr>
+                                  <tr>
+                                    <td className="w-[30%] border border-black px-1.5 py-1 text-[11.5px]">
+                                      Telefone
+                                    </td>
+                                    <td className="w-[70%] border border-black px-1.5 py-1 text-[11.5px]">
+                                      {bakeryPrintPhone}
+                                    </td>
+                                  </tr>
+                                  <tr>
+                                    <td className="w-[30%] border border-black px-1.5 py-1 text-[11.5px]">
+                                      Cliente
+                                    </td>
+                                    <td className="w-[70%] border border-black px-1.5 py-1 text-[12.5px] font-bold text-center uppercase break-words">
+                                      {item.company.name}
+                                    </td>
+                                  </tr>
+                                  <tr>
+                                    <td className="w-[30%] border border-black px-1.5 py-1 text-[11.5px]">
+                                      Data
+                                    </td>
+                                    <td className="w-[70%] border border-black px-1.5 py-1 text-[11.5px] font-bold text-center">
+                                      {readableDate} · {periodLabel}
+                                    </td>
+                                  </tr>
+                                  <tr>
+                                    <td
+                                      colSpan={2}
+                                      className="border border-black px-1.5 py-1 text-[12.5px] font-bold text-center"
+                                    >
+                                      Descrição
+                                    </td>
+                                  </tr>
+                                  <tr>
+                                    <td className="w-[30%] border border-black px-1.5 py-1 text-[11.5px] text-center">
+                                      Quant.
+                                    </td>
+                                    <td className="w-[70%] border border-black px-1.5 py-1 text-[11.5px] text-center">
+                                      Produto
+                                    </td>
+                                  </tr>
+                                  {item.order.items.map((it: any, i: number) => (
+                                    <tr key={i}>
+                                      <td className="w-[30%] border border-black px-1.5 py-1 text-[11.5px] font-bold text-right">
+                                        {it.quantity}
+                                      </td>
+                                      <td className="w-[70%] border border-black px-1.5 py-1 text-[11.5px] break-words">
+                                        {it.productName}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          );
+                        })}
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-          </div>
+                    ))}
+                  </section>
+                ))
+              : activePrintData.pages.map((page) => {
+                  const readableDate = formatBrDateShort(page.date);
+                  const periodLabel = page.period === 'afternoon' ? 'TARDE' : 'MANHÃ';
+                  return (
+                    <section key={page.key} className="production-print-page">
+                      <div className="w-full border-b-[1.5px] border-black pb-1 mb-4 flex justify-between items-baseline text-[12px] font-bold text-black">
+                        <span>RECEITA DE PRODUÇÃO</span>
+                        <span>
+                          {readableDate} · {periodLabel}
+                        </span>
+                      </div>
+
+                      {chunkPairs(page.entries).map((pair, rowIdx) => (
+                        <div key={rowIdx} className="production-print-row">
+                          {pair.map((entry, slotIdx) => {
+                            const qtyText =
+                              entry.batchYield !== entry.totalQuantity
+                                ? `Pedidos: ${entry.totalQuantity.toLocaleString('pt-BR')} un · Receita para: ${entry.batchYield.toLocaleString('pt-BR')} un`
+                                : `Receita para: ${entry.batchYield.toLocaleString('pt-BR')} un`;
+
+                            return (
+                              <div
+                                key={entry.productName}
+                                className={`production-print-slot ${
+                                  slotIdx === 0 ? 'production-print-slot-left' : ''
+                                }`}
+                              >
+                                <table className="w-full border-collapse border-[1.5px] border-black table-fixed text-black">
+                                  <thead>
+                                    <tr>
+                                      <th
+                                        colSpan={2}
+                                        className="border border-black px-2 py-2 text-center"
+                                      >
+                                        <div className="text-[16px] font-bold uppercase leading-tight">
+                                          {entry.productName}
+                                        </div>
+                                        <div className="text-[10px] font-normal mt-0.5">
+                                          {readableDate} · {periodLabel}
+                                        </div>
+                                        <div className="text-[10.5px] font-bold mt-0.5">
+                                          {qtyText}
+                                        </div>
+                                      </th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {entry.ingredients.map((ing) => (
+                                      <tr key={ing.id}>
+                                        <td className="w-[58%] border border-black px-2 py-1.5 text-[12.5px] font-bold uppercase text-left break-words">
+                                          {ing.name}
+                                        </td>
+                                        <td className="w-[42%] border border-black px-2 py-1.5 text-[12.5px] font-bold text-right whitespace-nowrap">
+                                          {formatCalculatedIngredientQty(ing.quantity)} {ing.unit}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                                {entry.notes && (
+                                  <p className="mt-1 text-[10px] text-black leading-snug">
+                                    Obs: {entry.notes}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ))}
+                    </section>
+                  );
+                })}
+          </div>,
+          document.body
         )}
-      </div>
     </>
   );
 };

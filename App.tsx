@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Company, Order, Product, Recipe, User, SystemSettings } from './types';
+import { Company, Ingredient, Order, Product, Recipe, User, SystemSettings } from './types';
 import Sidebar, { View } from './components/Sidebar';
 import CompanyManagement from './components/CompanyProfile';
 import LoginPage from './components/LoginPage';
 import OrderManagement from './components/OrderManagement';
 import ProductManagement from './components/ProductManagement';
 import RecipeManagement from './components/RecipeManagement';
+import IngredientManagement from './components/IngredientManagement';
 import CompanyDetailView from './components/CompanyDetailView';
 import ScheduledConfirmation from './components/ScheduledConfirmation';
 import RouteSettlement from './components/RouteSettlement';
@@ -16,6 +17,12 @@ import {
   getProductGramsPerUnit,
   getSettingPriceUnit,
 } from './src/lib/pricing';
+import { normalizeStoredIngredient } from './src/lib/ingredientCosting';
+import {
+  authenticateUser,
+  buildDefaultUsers,
+  normalizeStoredUsers,
+} from './src/lib/auth';
 
 const loadFromLocalStorage = <T,>(key: string, defaultValue: T): T => {
   try {
@@ -36,9 +43,9 @@ const saveToLocalStorage = <T,>(key: string, value: T) => {
 };
 
 const initialProducts: Product[] = [
-  { id: 'prod-1', name: 'Pão Francês', ncm: '19059090', cfop: '5102', gramsPerUnit: 50 },
-  { id: 'prod-2', name: 'Pão de Queijo', ncm: '19059090', cfop: '5102', gramsPerUnit: 50 },
-  { id: 'prod-3', name: 'Bolo de Cenoura', ncm: '19059090', cfop: '5102', gramsPerUnit: 400 },
+  { id: 'prod-1', name: 'Pão Francês', ncm: '19059090', gramsPerUnit: 50 },
+  { id: 'prod-2', name: 'Pão de Queijo', ncm: '19059090', gramsPerUnit: 50 },
+  { id: 'prod-3', name: 'Bolo de Cenoura', ncm: '19059090', gramsPerUnit: 400 },
 ];
 
 const initialRecipes: Recipe[] = [
@@ -48,11 +55,70 @@ const initialRecipes: Recipe[] = [
     productName: 'Pão Francês',
     yieldQuantity: 160,
     ingredients: [
-      { id: 'ing-1', name: 'Farinha de Trigo', quantity: 5, unit: 'kg' },
-      { id: 'ing-2', name: 'Água Gelada', quantity: 3, unit: 'L' },
-      { id: 'ing-3', name: 'Sal', quantity: 100, unit: 'g' },
-      { id: 'ing-4', name: 'Fermento Biológico', quantity: 50, unit: 'g' },
-      { id: 'ing-5', name: 'Melhorador', quantity: 50, unit: 'g' },
+      { id: 'ing-1', ingredientId: 'cat-ing-1', name: 'Farinha de Trigo', quantity: 5, unit: 'kg' },
+      { id: 'ing-2', ingredientId: 'cat-ing-2', name: 'Água Gelada', quantity: 3, unit: 'L' },
+      { id: 'ing-3', ingredientId: 'cat-ing-3', name: 'Sal', quantity: 100, unit: 'g' },
+      { id: 'ing-4', ingredientId: 'cat-ing-4', name: 'Fermento Biológico', quantity: 50, unit: 'g' },
+      { id: 'ing-5', ingredientId: 'cat-ing-5', name: 'Melhorador', quantity: 50, unit: 'g' },
+    ],
+  },
+];
+
+const initialIngredients: Ingredient[] = [
+  {
+    id: 'cat-ing-1',
+    name: 'Farinha de Trigo',
+    defaultUnit: 'kg',
+    purchaseQuantity: 25,
+    currentPrice: 95,
+    priceHistory: [
+      { id: 'ph-f1', date: '2026-10-10', price: 88, purchaseQuantity: 25, unit: 'kg', notes: 'Saco 25kg' },
+      { id: 'ph-f2', date: '2026-11-10', price: 92, purchaseQuantity: 25, unit: 'kg', notes: 'Saco 25kg' },
+      { id: 'ph-f3', date: '2026-12-01', price: 95, purchaseQuantity: 25, unit: 'kg', notes: 'Saco 25kg' },
+    ],
+    notes: 'Saco 25kg',
+  },
+  {
+    id: 'cat-ing-2',
+    name: 'Água Gelada',
+    defaultUnit: 'L',
+    purchaseQuantity: 20,
+    currentPrice: 0.4,
+    priceHistory: [
+      { id: 'ph-a1', date: '2026-11-01', price: 0.4, purchaseQuantity: 20, unit: 'L' },
+    ],
+  },
+  {
+    id: 'cat-ing-3',
+    name: 'Sal',
+    defaultUnit: 'kg',
+    purchaseQuantity: 1,
+    currentPrice: 2.5,
+    priceHistory: [
+      { id: 'ph-s1', date: '2026-11-01', price: 2.3, purchaseQuantity: 1, unit: 'kg' },
+      { id: 'ph-s2', date: '2026-12-01', price: 2.5, purchaseQuantity: 1, unit: 'kg' },
+    ],
+  },
+  {
+    id: 'cat-ing-4',
+    name: 'Fermento Biológico',
+    defaultUnit: 'g',
+    purchaseQuantity: 500,
+    currentPrice: 18,
+    priceHistory: [
+      { id: 'ph-fb1', date: '2026-10-15', price: 16.5, purchaseQuantity: 500, unit: 'g', notes: 'Pacote 500g' },
+      { id: 'ph-fb2', date: '2026-12-01', price: 18, purchaseQuantity: 500, unit: 'g', notes: 'Pacote 500g' },
+    ],
+    notes: 'Pacote 500g',
+  },
+  {
+    id: 'cat-ing-5',
+    name: 'Melhorador',
+    defaultUnit: 'kg',
+    purchaseQuantity: 1,
+    currentPrice: 22,
+    priceHistory: [
+      { id: 'ph-m1', date: '2026-11-01', price: 22, purchaseQuantity: 1, unit: 'kg' },
     ],
   },
 ];
@@ -89,16 +155,6 @@ const initialCompanies: Company[] = [
   },
 ];
 
-const initialUsers: User[] = [
-  {
-    id: '1',
-    name: 'Administrador',
-    email: 'admin@engenhodopao.com',
-    role: 'admin',
-    createdAt: new Date().toISOString(),
-  },
-];
-
 const initialSettings: SystemSettings = {
   companyName: 'Engenho do Pão',
   logoUrl: '/src/assets/images/bakery_brand_logo_1796113616911.jpg',
@@ -108,8 +164,22 @@ const initialSettings: SystemSettings = {
   cnpj: '00.000.000/0001-00',
 };
 
+const getOrderRecency = (order: Order): number => {
+  if (order.createdAt) {
+    const parsed = Date.parse(order.createdAt);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  const idMatch = order.id.match(/(\d{10,})/);
+  if (idMatch) {
+    const ts = Number(idMatch[1]);
+    if (!Number.isNaN(ts)) return ts;
+  }
+  const dateTs = Date.parse(`${order.date.split('T')[0]}T12:00:00Z`);
+  return Number.isNaN(dateTs) ? 0 : dateTs;
+};
+
 const App: React.FC = () => {
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [currentView, setCurrentView] = useState<View>('products');
   const [companies, setCompanies] = useState<Company[]>(() => {
     const loaded = loadFromLocalStorage('companies', initialCompanies);
@@ -123,7 +193,16 @@ const App: React.FC = () => {
     const loaded = loadFromLocalStorage('recipes', initialRecipes);
     return [...loaded].sort((a, b) => a.productName.localeCompare(b.productName));
   });
-  const [users, setUsers] = useState<User[]>(() => loadFromLocalStorage('users', initialUsers));
+  const [ingredients, setIngredients] = useState<Ingredient[]>(() => {
+    const loaded = loadFromLocalStorage('ingredients', initialIngredients);
+    return loaded
+      .map((item) => normalizeStoredIngredient(item))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  });
+  const [users, setUsers] = useState<User[]>(() => {
+    const loaded = loadFromLocalStorage<any[]>('users', buildDefaultUsers());
+    return normalizeStoredUsers(loaded);
+  });
   const [settings, setSettings] = useState<SystemSettings>(() =>
     loadFromLocalStorage('settings', initialSettings)
   );
@@ -132,6 +211,9 @@ const App: React.FC = () => {
   const [viewingCompanyId, setViewingCompanyId] = useState<string | null>(null);
   const [reportInitialTab, setReportInitialTab] = useState<ReportsTab>('overview');
   const [reportInitialCompanyId, setReportInitialCompanyId] = useState<string | null>(null);
+  const [deletedLatestByCompany, setDeletedLatestByCompany] = useState<Record<string, boolean>>({});
+
+  const isAdmin = currentUser?.role === 'admin';
 
   useEffect(() => {
     saveToLocalStorage('companies', companies);
@@ -142,6 +224,9 @@ const App: React.FC = () => {
   useEffect(() => {
     saveToLocalStorage('recipes', recipes);
   }, [recipes]);
+  useEffect(() => {
+    saveToLocalStorage('ingredients', ingredients);
+  }, [ingredients]);
   useEffect(() => {
     saveToLocalStorage('users', users);
   }, [users]);
@@ -193,29 +278,42 @@ const App: React.FC = () => {
     );
   };
 
-  const handleLogin = (user: string, pass: string): boolean => {
-    if (user === 'admin' && pass === 'admin') {
-      setIsAuthenticated(true);
-      return true;
+  const handleLogin = (identifier: string, pass: string): boolean => {
+    const matched = authenticateUser(users, identifier, pass);
+    if (!matched) return false;
+
+    setCurrentUser(matched);
+    setViewingCompanyId(null);
+    setDeletedLatestByCompany({});
+
+    if (matched.role === 'user') {
+      const doorCompanies = companies.filter((c) => c.doorSale);
+      setCurrentView('door-sales');
+      setSelectedCompanyId(doorCompanies.length > 0 ? doorCompanies[0].id : null);
+    } else {
+      setCurrentView('products');
     }
-    return false;
+    return true;
   };
 
   const handleLogout = () => {
-    setIsAuthenticated(false);
+    setCurrentUser(null);
     setViewingCompanyId(null);
+    setDeletedLatestByCompany({});
   };
 
   const handleSetCurrentView = (view: View) => {
-    setCurrentView(view);
+    const allowedView: View = currentUser?.role === 'admin' ? view : 'door-sales';
+    setCurrentView(allowedView);
     setViewingCompanyId(null);
     setReportInitialTab('overview');
     setReportInitialCompanyId(null);
-    const filtered = view === 'door-sales' ? companies.filter((c) => c.doorSale) : companies;
+    const filtered = allowedView === 'door-sales' ? companies.filter((c) => c.doorSale) : companies;
     setSelectedCompanyId(filtered.length > 0 ? filtered[0].id : null);
   };
 
   const handleOpenMonthlyReport = (companyId: string) => {
+    if (!isAdmin) return;
     setReportInitialCompanyId(companyId);
     setReportInitialTab('monthly-closing');
     setViewingCompanyId(null);
@@ -248,30 +346,64 @@ const App: React.FC = () => {
     }
   };
 
-  const handleAddOrder = (newOrderData: Omit<Order, 'id'>, companyId?: string) => {
+  const handleAddOrder = (newOrderData: Omit<Order, 'id'>, companyId?: string): string | undefined => {
     const targetId = companyId || selectedCompanyId;
-    if (!targetId) return;
+    if (!targetId) return undefined;
+    if (!isAdmin && !newOrderData.isDoorSale) return undefined;
+
+    const newOrderId = `order-manual-${Date.now()}`;
+    const createdAt = new Date().toISOString();
+
     setCompanies((prev) =>
       prev.map((c) => {
         if (c.id === targetId) {
           const newOrder: Order = {
             ...newOrderData,
-            id: `order-manual-${Date.now()}`,
+            id: newOrderId,
             status: newOrderData.status || ('pending' as const),
+            createdAt,
+            createdBy: currentUser?.id,
           };
           return {
             ...c,
-            orders: [newOrder, ...c.orders].sort((a, b) => b.date.localeCompare(a.date)),
+            orders: [newOrder, ...c.orders].sort((a, b) => {
+              const dateCmp = b.date.localeCompare(a.date);
+              if (dateCmp !== 0) return dateCmp;
+              return getOrderRecency(b) - getOrderRecency(a);
+            }),
           };
         }
         return c;
       })
     );
+
+    setDeletedLatestByCompany((prev) => ({ ...prev, [targetId]: false }));
+    return newOrderId;
   };
 
   const handleDeleteOrder = (orderId: string, companyId?: string) => {
     const targetId = companyId || selectedCompanyId;
     if (!targetId) return;
+
+    if (!isAdmin) {
+      if (deletedLatestByCompany[targetId]) return;
+      const targetCompany = companies.find((c) => c.id === targetId);
+      if (!targetCompany) return;
+
+      const doorOrders = targetCompany.orders.filter(
+        (o) => o.status === 'confirmed' && !o.isBalancePaymentOnly && o.isDoorSale === true
+      );
+      if (doorOrders.length === 0) return;
+
+      const latestDoorOrder = [...doorOrders].sort(
+        (a, b) => getOrderRecency(b) - getOrderRecency(a)
+      )[0];
+
+      if (latestDoorOrder.id !== orderId) return;
+
+      setDeletedLatestByCompany((prev) => ({ ...prev, [targetId]: true }));
+    }
+
     setCompanies((prev) =>
       prev.map((c) =>
         c.id === targetId ? { ...c, orders: c.orders.filter((o) => o.id !== orderId) } : c
@@ -282,13 +414,15 @@ const App: React.FC = () => {
   const handleUpdateOrderSignature = (
     orderId: string,
     signature: string,
-    type: 'seller' | 'buyer'
+    type: 'seller' | 'buyer',
+    companyId?: string
   ) => {
-    if (!selectedCompanyId) return;
+    const targetId = companyId || selectedCompanyId;
+    if (!targetId) return;
     const now = new Date().toISOString();
     setCompanies((prev) =>
       prev.map((c) =>
-        c.id === selectedCompanyId
+        c.id === targetId
           ? {
               ...c,
               orders: c.orders.map((o) => {
@@ -307,21 +441,63 @@ const App: React.FC = () => {
   };
 
   const handleAddUser = (userData: Omit<User, 'id' | 'createdAt'>) => {
+    if (!isAdmin) return;
     const newUser: User = {
       ...userData,
-      id: Date.now().toString(),
+      id: `user-${Date.now()}`,
       createdAt: new Date().toISOString(),
     };
     setUsers((prev) => [...prev, newUser]);
   };
 
+  const handleUpdateUser = (updatedUser: User) => {
+    if (!isAdmin) return;
+    setUsers((prev) => prev.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
+    if (currentUser?.id === updatedUser.id) {
+      setCurrentUser(updatedUser);
+    }
+  };
+
   const handleDeleteUser = (userId: string) => {
-    setUsers((prev) => prev.filter((u) => u.id !== userId));
+    if (!isAdmin) return;
+    if (currentUser?.id === userId) return;
+    setUsers((prev) => {
+      const target = prev.find((u) => u.id === userId);
+      if (target?.role === 'admin' && prev.filter((u) => u.role === 'admin').length <= 1) {
+        return prev;
+      }
+      return prev.filter((u) => u.id !== userId);
+    });
   };
 
   const renderContent = () => {
     const selectedCompany = companies.find((c) => c.id === selectedCompanyId) || null;
     const companyToView = companies.find((c) => c.id === viewingCompanyId);
+
+    // Non-admin users strictly only see Venda na Porta (no values, delete only latest order)
+    if (!isAdmin) {
+      const doorCompanies = companies.filter((c) => c.doorSale);
+      const safeDoorCompany =
+        selectedCompany && selectedCompany.doorSale ? selectedCompany : doorCompanies[0] || null;
+      return (
+        <OrderManagement
+          companies={doorCompanies}
+          selectedCompany={safeDoorCompany}
+          products={products}
+          onSelectCompany={setSelectedCompanyId}
+          onAddOrder={(ord) => handleAddOrder(ord, safeDoorCompany?.id)}
+          onDeleteOrder={(id) => handleDeleteOrder(id, safeDoorCompany?.id)}
+          onUpdateOrderSignature={(orderId, sig, type) =>
+            handleUpdateOrderSignature(orderId, sig, type, safeDoorCompany?.id)
+          }
+          isDoorSaleMode={true}
+          isRestrictedUser={true}
+          canDeleteLatestOrder={
+            safeDoorCompany ? !deletedLatestByCompany[safeDoorCompany.id] : false
+          }
+        />
+      );
+    }
 
     if (currentView === 'companies' && companyToView) {
       return (
@@ -512,6 +688,7 @@ const App: React.FC = () => {
           <RecipeManagement
             recipes={recipes}
             products={products}
+            catalogIngredients={ingredients}
             onAdd={(rec) =>
               setRecipes((prev) =>
                 [...prev, { ...rec, id: `rec-${Date.now()}` }].sort((a, b) =>
@@ -529,6 +706,35 @@ const App: React.FC = () => {
             onDelete={(id) => setRecipes((prev) => prev.filter((item) => item.id !== id))}
           />
         );
+      case 'ingredients':
+        return (
+          <IngredientManagement
+            ingredients={ingredients}
+            onAdd={(ing) =>
+              setIngredients((prev) =>
+                [...prev, { ...ing, id: `cat-ing-${Date.now()}` }].sort((a, b) =>
+                  a.name.localeCompare(b.name)
+                )
+              )
+            }
+            onUpdate={(ing) => {
+              setIngredients((prev) =>
+                prev
+                  .map((item) => (item.id === ing.id ? ing : item))
+                  .sort((a, b) => a.name.localeCompare(b.name))
+              );
+              setRecipes((prev) =>
+                prev.map((rec) => ({
+                  ...rec,
+                  ingredients: rec.ingredients.map((ri) =>
+                    ri.ingredientId === ing.id ? { ...ri, name: ing.name } : ri
+                  ),
+                }))
+              );
+            }}
+            onDelete={(id) => setIngredients((prev) => prev.filter((item) => item.id !== id))}
+          />
+        );
       case 'invoices':
         return (
           <NotaFiscal
@@ -543,6 +749,8 @@ const App: React.FC = () => {
           <Reports
             companies={companies}
             products={products}
+            recipes={recipes}
+            ingredients={ingredients}
             settings={settings}
             initialTab={reportInitialTab}
             initialCompanyId={reportInitialCompanyId}
@@ -553,7 +761,9 @@ const App: React.FC = () => {
     }
   };
 
-  if (!isAuthenticated) return <LoginPage onLogin={handleLogin} />;
+  if (!currentUser) return <LoginPage onLogin={handleLogin} />;
+
+  const effectiveView: View = isAdmin ? currentView : 'door-sales';
 
   const headerInfo: Record<View, { title: string; subtitle: string }> = {
     companies: {
@@ -586,11 +796,15 @@ const App: React.FC = () => {
     },
     products: {
       title: 'Produtos',
-      subtitle: 'Catálogo de itens e parâmetros fiscais (NCM / CFOP)',
+      subtitle: 'Catálogo de itens, peso unitário e NCM',
     },
     recipes: {
       title: 'Receitas',
       subtitle: 'Ficha técnica de ingredientes e rendimento de produção por produto',
+    },
+    ingredients: {
+      title: 'Ingredientes',
+      subtitle: 'Cadastro de insumos e unidades padrão para as receitas',
     },
     invoices: {
       title: 'Nota Fiscal',
@@ -606,19 +820,23 @@ const App: React.FC = () => {
     },
   };
 
-  const showTopHeader = !(currentView === 'companies' && viewingCompanyId);
+  const showTopHeader = !(effectiveView === 'companies' && viewingCompanyId);
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900 print:block print:min-h-0 print:bg-white">
       <div className="no-print">
         <Sidebar
-          currentView={currentView}
+          currentView={effectiveView}
           setCurrentView={handleSetCurrentView}
           onLogout={handleLogout}
           settings={settings}
-          onUpdateSettings={setSettings}
+          onUpdateSettings={(next) => {
+            if (isAdmin) setSettings(next);
+          }}
           users={users}
+          currentUser={currentUser}
           onAddUser={handleAddUser}
+          onUpdateUser={handleUpdateUser}
           onDeleteUser={handleDeleteUser}
         />
       </div>
@@ -629,15 +847,15 @@ const App: React.FC = () => {
             <div className="max-w-6xl mx-auto flex items-center justify-between gap-4 pl-11 md:pl-0">
               <div className="min-w-0">
                 <h1 className="text-lg font-display font-semibold text-slate-900 truncate">
-                  {headerInfo[currentView].title}
+                  {headerInfo[effectiveView].title}
                 </h1>
                 <p className="text-xs text-slate-500 truncate mt-0.5">
-                  {headerInfo[currentView].subtitle}
+                  {headerInfo[effectiveView].subtitle}
                 </p>
               </div>
               <div className="hidden sm:block text-right shrink-0">
                 <span className="text-xs text-slate-400">
-                  {settings.companyName || 'Engenho do Pão'}
+                  {currentUser.name} · {isAdmin ? 'Administrador' : 'Usuário'}
                 </span>
               </div>
             </div>

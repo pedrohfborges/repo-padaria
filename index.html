@@ -182,8 +182,72 @@
         }
       }
       @media print {
+        @page {
+          size: A4 portrait;
+          margin: 10mm;
+        }
+        html,
+        body {
+          margin: 0 !important;
+          padding: 0 !important;
+          background: #ffffff !important;
+          color: #000000 !important;
+          height: auto !important;
+          min-height: 0 !important;
+          overflow: visible !important;
+          display: block !important;
+          -webkit-print-color-adjust: exact;
+          print-color-adjust: exact;
+        }
         .no-print {
           display: none !important;
+        }
+        body.has-production-print-sheet > #root {
+          display: none !important;
+        }
+        .production-print-sheet {
+          display: block !important;
+          position: static !important;
+          width: 100% !important;
+          height: auto !important;
+          overflow: visible !important;
+          background: #ffffff !important;
+          color: #000000 !important;
+          font-family: Arial, Helvetica, sans-serif !important;
+        }
+        .production-print-page {
+          display: block !important;
+          position: relative !important;
+          width: 100% !important;
+          page-break-after: always !important;
+          break-after: page !important;
+        }
+        .production-print-page + .production-print-page {
+          page-break-before: always !important;
+          break-before: page !important;
+        }
+        .production-print-page:last-child {
+          page-break-after: auto !important;
+          break-after: auto !important;
+        }
+        .production-print-row {
+          display: block !important;
+          width: 100% !important;
+          font-size: 0 !important;
+          margin-bottom: 6mm !important;
+          page-break-inside: avoid !important;
+          break-inside: avoid !important;
+        }
+        .production-print-slot {
+          display: inline-block !important;
+          vertical-align: top !important;
+          width: 48.5% !important;
+          font-size: 12px !important;
+          page-break-inside: avoid !important;
+          break-inside: avoid !important;
+        }
+        .production-print-slot-left {
+          margin-right: 3% !important;
         }
       }
     </style>

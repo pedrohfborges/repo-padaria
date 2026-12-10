@@ -28,6 +28,7 @@ export interface NFeGenerationOptions {
   unitOverrides?: Record<string, ProductPriceUnit>;
   forceUnitMode?: 'client' | ProductPriceUnit;
   additionalInfo?: string;
+  cfop?: string;
 }
 
 export const buildNFeItems = (
@@ -122,10 +123,12 @@ export const buildNFeItems = (
     const vUnCom = isKg ? kgPrice : unitPrice;
     const total = Number((qCom * vUnCom).toFixed(2));
 
+    const resolvedCfop = (options?.cfop || '5102').replace(/\D/g, '') || '5102';
+
     return {
       productName: entry.productName,
       ncm: product?.ncm || '19059090',
-      cfop: product?.cfop || '5102',
+      cfop: resolvedCfop,
       totalUnits: entry.totalUnits,
       gramsPerUnit,
       totalKg,
@@ -175,7 +178,7 @@ export const generateNFeXML = (
         product?.id.replace(/\D/g, '').substring(0, 13).padStart(13, '0') ||
         (index + 1).toString().padStart(13, '0');
       const ncm = product?.ncm || '19059090';
-      const cfop = product?.cfop || '5102';
+      const cfop = item.cfop || (options?.cfop || '5102').replace(/\D/g, '') || '5102';
       const uCom = item.uCom;
 
       return `

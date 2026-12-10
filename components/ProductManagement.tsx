@@ -21,7 +21,6 @@ const ProductModal = ({
   const [formData, setFormData] = useState({
     name: product.name || '',
     ncm: product.ncm || '19059090',
-    cfop: product.cfop || '5102',
     gramsPerUnit:
       product.gramsPerUnit !== undefined ? String(product.gramsPerUnit) : '50',
   });
@@ -33,13 +32,12 @@ const ProductModal = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name || !formData.ncm || !formData.cfop) return;
+    if (!formData.name || !formData.ncm) return;
     const parsedGrams = Math.max(1, Number(formData.gramsPerUnit) || 50);
     onSave({
       ...product,
       name: formData.name,
       ncm: formData.ncm,
-      cfop: formData.cfop,
       gramsPerUnit: parsedGrams,
     } as Product);
   };
@@ -114,26 +112,15 @@ const ProductModal = ({
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <Input
-              label="NCM"
-              name="ncm"
-              value={formData.ncm}
-              onChange={handleChange}
-              placeholder="19059090"
-              className="font-mono"
-              required
-            />
-            <Input
-              label="CFOP"
-              name="cfop"
-              value={formData.cfop}
-              onChange={handleChange}
-              placeholder="5102"
-              className="font-mono"
-              required
-            />
-          </div>
+          <Input
+            label="NCM"
+            name="ncm"
+            value={formData.ncm}
+            onChange={handleChange}
+            placeholder="19059090"
+            className="font-mono"
+            required
+          />
 
           <div className="pt-4 border-t border-slate-100 flex justify-end gap-3">
             <Button type="button" variant="secondary" onClick={onClose}>
@@ -192,8 +179,7 @@ const ProductManagement: React.FC<ProductManagementProps> = ({
     if (!normalizedQuery) return true;
     return (
       normalizeSearchText(product.name).includes(normalizedQuery) ||
-      (product.ncm || '').includes(searchQuery.trim()) ||
-      (product.cfop || '').includes(searchQuery.trim())
+      (product.ncm || '').includes(searchQuery.trim())
     );
   });
 
@@ -245,7 +231,6 @@ const ProductManagement: React.FC<ProductManagementProps> = ({
                     <th className="py-3 px-4 text-xs font-medium text-slate-500">Produto</th>
                     <th className="py-3 px-4 text-xs font-medium text-slate-500">Peso (g)</th>
                     <th className="py-3 px-4 text-xs font-medium text-slate-500">NCM</th>
-                    <th className="py-3 px-4 text-xs font-medium text-slate-500">CFOP</th>
                     <th className="py-3 px-4 text-xs font-medium text-slate-500 text-right">Ações</th>
                   </tr>
                 </thead>
@@ -268,7 +253,6 @@ const ProductManagement: React.FC<ProductManagementProps> = ({
                         {product.gramsPerUnit ? `${product.gramsPerUnit} g` : '50 g'}
                       </td>
                       <td className="py-3.5 px-4 text-xs font-mono tabular-nums text-slate-600">{product.ncm}</td>
-                      <td className="py-3.5 px-4 text-xs font-mono tabular-nums text-slate-600">{product.cfop}</td>
                       <td className="py-3.5 px-4 text-right">
                         <div className="inline-flex items-center gap-1">
                           <button

@@ -11,9 +11,9 @@ import {
   DocumentTextIcon,
   ChartBarIcon,
   ArchiveBoxIcon,
-  ArrowPathIcon,
   Cog6ToothIcon,
   BookOpenIcon,
+  BeakerIcon,
 } from './Icons';
 import { User, SystemSettings } from '../types';
 import ProfileSettingsModal from './ProfileSettingsModal';
@@ -25,6 +25,7 @@ export type View =
   | 'door-sales'
   | 'products'
   | 'recipes'
+  | 'ingredients'
   | 'scheduled-confirmation'
   | 'manual-order'
   | 'invoices'
@@ -40,7 +41,9 @@ interface SidebarProps {
   settings: SystemSettings;
   onUpdateSettings: (settings: SystemSettings) => void;
   users: User[];
+  currentUser: User;
   onAddUser: (user: Omit<User, 'id' | 'createdAt'>) => void;
+  onUpdateUser: (user: User) => void;
   onDeleteUser: (userId: string) => void;
 }
 
@@ -51,46 +54,58 @@ const Sidebar: React.FC<SidebarProps> = ({
   settings,
   onUpdateSettings,
   users,
+  currentUser,
   onAddUser,
+  onUpdateUser,
   onDeleteUser,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const isAdmin = currentUser.role === 'admin';
 
   const navGroups: {
     label: string;
     items: { id: View; label: string; icon: React.ReactElement }[];
-  }[] = [
-    {
-      label: 'Cadastros',
-      items: [
-        { id: 'products', label: 'Produtos', icon: <TagIcon className="h-5 w-5" /> },
-        { id: 'companies', label: 'Clientes', icon: <BuildingStorefrontIcon className="h-5 w-5" /> },
-        { id: 'recipes', label: 'Receitas', icon: <BookOpenIcon className="h-5 w-5" /> },
-      ],
-    },
-    {
-      label: 'Operação Diária',
-      items: [
+  }[] = isAdmin
+    ? [
         {
-          id: 'scheduled-confirmation',
-          label: 'Produção & Recorrência',
-          icon: <CheckCircleIcon className="h-5 w-5" />,
+          label: 'Cadastros',
+          items: [
+            { id: 'products', label: 'Produtos', icon: <TagIcon className="h-5 w-5" /> },
+            { id: 'companies', label: 'Clientes', icon: <BuildingStorefrontIcon className="h-5 w-5" /> },
+            { id: 'recipes', label: 'Receitas', icon: <BookOpenIcon className="h-5 w-5" /> },
+            { id: 'ingredients', label: 'Ingredientes', icon: <BeakerIcon className="h-5 w-5" /> },
+          ],
         },
-        { id: 'route-settlement', label: 'Acerto de Rota', icon: <ArchiveBoxIcon className="h-5 w-5" /> },
-        { id: 'door-sales', label: 'Venda na Porta', icon: <ShoppingBagIcon className="h-5 w-5" /> },
-      ],
-    },
-    {
-      label: 'Gestão & Fiscal',
-      items: [
-        { id: 'orders', label: 'Histórico de Pedidos', icon: <ClipboardDocumentListIcon className="h-5 w-5" /> },
-        { id: 'invoices', label: 'Nota Fiscal', icon: <DocumentTextIcon className="h-5 w-5" /> },
-        { id: 'reports', label: 'Relatórios', icon: <ChartBarIcon className="h-5 w-5" /> },
-      ],
-    },
-  ];
+        {
+          label: 'Operação Diária',
+          items: [
+            {
+              id: 'scheduled-confirmation',
+              label: 'Produção & Recorrência',
+              icon: <CheckCircleIcon className="h-5 w-5" />,
+            },
+            { id: 'route-settlement', label: 'Acerto de Rota', icon: <ArchiveBoxIcon className="h-5 w-5" /> },
+            { id: 'door-sales', label: 'Venda na Porta', icon: <ShoppingBagIcon className="h-5 w-5" /> },
+          ],
+        },
+        {
+          label: 'Gestão & Fiscal',
+          items: [
+            { id: 'orders', label: 'Histórico de Pedidos', icon: <ClipboardDocumentListIcon className="h-5 w-5" /> },
+            { id: 'invoices', label: 'Nota Fiscal', icon: <DocumentTextIcon className="h-5 w-5" /> },
+            { id: 'reports', label: 'Relatórios', icon: <ChartBarIcon className="h-5 w-5" /> },
+          ],
+        },
+      ]
+    : [
+        {
+          label: 'Operação',
+          items: [
+            { id: 'door-sales', label: 'Venda na Porta', icon: <ShoppingBagIcon className="h-5 w-5" /> },
+          ],
+        },
+      ];
 
   const isItemActive = (id: View) => {
     if (id === 'scheduled-confirmation') {
@@ -121,15 +136,17 @@ const Sidebar: React.FC<SidebarProps> = ({
             <p className="text-xs text-slate-400 truncate">Gestão de Padaria</p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => setIsProfileModalOpen(true)}
-          className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
-          title="Configurações da empresa"
-          aria-label="Configurações da empresa"
-        >
-          <Cog6ToothIcon className="h-4 w-4" />
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setIsProfileModalOpen(true)}
+            className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+            title="Configurações da empresa e contas"
+            aria-label="Configurações da empresa e contas"
+          >
+            <Cog6ToothIcon className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
       {/* Navigation */}
@@ -175,42 +192,16 @@ const Sidebar: React.FC<SidebarProps> = ({
       </nav>
 
       {/* Bottom Actions */}
-      <div className="p-3 border-t border-slate-100 space-y-1">
-        {!showResetConfirm ? (
-          <button
-            type="button"
-            onClick={() => setShowResetConfirm(true)}
-            className="flex items-center w-full px-3 py-2 rounded-lg text-sm font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-800 transition-colors cursor-pointer"
-          >
-            <ArrowPathIcon className="h-[18px] w-[18px] text-slate-400 shrink-0" />
-            <span className="ml-3 whitespace-nowrap">Resetar Dados</span>
-          </button>
-        ) : (
-          <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2 animate-fade-in">
-            <p className="text-xs font-medium text-slate-700 text-center">
-              Limpar dados locais?
+      <div className="p-3 border-t border-slate-100 space-y-1.5">
+        <div className="px-3 py-2 flex items-center gap-2.5">
+          <Avatar name={currentUser.name} size="sm" />
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-slate-900 truncate">{currentUser.name}</p>
+            <p className="text-[11px] text-slate-400 truncate">
+              {isAdmin ? 'Administrador' : 'Usuário · Venda na Porta'}
             </p>
-            <div className="flex gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  localStorage.clear();
-                  window.location.reload();
-                }}
-                className="flex-1 py-1.5 bg-red-600 text-white text-xs font-medium rounded-md hover:bg-red-700 transition-colors cursor-pointer"
-              >
-                Confirmar
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowResetConfirm(false)}
-                className="flex-1 py-1.5 bg-white border border-slate-200 text-slate-700 text-xs font-medium rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
-              >
-                Cancelar
-              </button>
-            </div>
           </div>
-        )}
+        </div>
 
         <button
           type="button"
@@ -259,15 +250,19 @@ const Sidebar: React.FC<SidebarProps> = ({
         />
       )}
 
-      <ProfileSettingsModal
-        isOpen={isProfileModalOpen}
-        onClose={() => setIsProfileModalOpen(false)}
-        settings={settings}
-        onUpdateSettings={onUpdateSettings}
-        users={users}
-        onAddUser={onAddUser}
-        onDeleteUser={onDeleteUser}
-      />
+      {isAdmin && (
+        <ProfileSettingsModal
+          isOpen={isProfileModalOpen}
+          onClose={() => setIsProfileModalOpen(false)}
+          settings={settings}
+          onUpdateSettings={onUpdateSettings}
+          users={users}
+          currentUserId={currentUser.id}
+          onAddUser={onAddUser}
+          onUpdateUser={onUpdateUser}
+          onDeleteUser={onDeleteUser}
+        />
+      )}
     </>
   );
 };

@@ -46,6 +46,8 @@ export interface Order {
   previousBalanceIncluded?: number; // Saldo pendente anterior somado nesta cobrança
   remainingBalanceAfter?: number; // Saldo restante após esta venda/pagamento
   isBalancePaymentOnly?: boolean; // Indica pagamento exclusivo de saldo pendente sem novos itens
+  createdAt?: string; // ISO timestamp da criação do pedido
+  createdBy?: string; // ID do usuário que lançou o pedido
 }
 
 export type ProductPriceUnit = 'UNID' | 'KG';
@@ -99,14 +101,33 @@ export interface Product {
   id: string;
   name: string;
   ncm?: string;
-  cfop?: string;
   gramsPerUnit?: number;
 }
 
 export type IngredientUnit = 'kg' | 'g' | 'L' | 'ml' | 'un';
 
+export interface IngredientPriceEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  price: number; // Price paid for purchaseQuantity of unit
+  purchaseQuantity: number;
+  unit: IngredientUnit;
+  notes?: string;
+}
+
+export interface Ingredient {
+  id: string;
+  name: string;
+  defaultUnit: IngredientUnit;
+  purchaseQuantity: number; // e.g., 25 for a 25kg sack, 500 for 500g pack, 1 for 1kg
+  currentPrice: number; // Price paid for purchaseQuantity of defaultUnit
+  priceHistory: IngredientPriceEntry[];
+  notes?: string;
+}
+
 export interface RecipeIngredient {
   id: string;
+  ingredientId?: string;
   name: string;
   quantity: number;
   unit: IngredientUnit;
@@ -125,8 +146,10 @@ export interface Recipe {
 export interface User {
   id: string;
   name: string;
+  username: string;
   email: string;
   role: 'admin' | 'user';
+  passwordHash?: string;
   createdAt: string;
 }
 

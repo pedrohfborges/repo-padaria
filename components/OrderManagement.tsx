@@ -219,6 +219,20 @@ const SignatureModal = ({
   );
 };
 
+const getOrderRecencyScore = (order: Order): number => {
+  if (order.createdAt) {
+    const parsed = Date.parse(order.createdAt);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  const idMatch = order.id.match(/(\d{10,})/);
+  if (idMatch) {
+    const ts = Number(idMatch[1]);
+    if (!Number.isNaN(ts)) return ts;
+  }
+  const dateTs = Date.parse(`${order.date.split('T')[0]}T12:00:00Z`);
+  return Number.isNaN(dateTs) ? 0 : dateTs;
+};
+
 const AddOrderModal = ({
   products,
   companySettings,
@@ -226,6 +240,7 @@ const AddOrderModal = ({
   onSave,
   onClose,
   isDoorSaleMode,
+  hideValues = false,
 }: {
   products: Product[];
   companySettings: CompanyProductSetting[];
@@ -233,6 +248,7 @@ const AddOrderModal = ({
   onSave: (items: Omit<OrderItem, 'id'>[], date: string) => void;
   onClose: () => void;
   isDoorSaleMode?: boolean;
+  hideValues?: boolean;
 }) => {
   const [items, setItems] = useState<Omit<OrderItem, 'id' | 'price'>[]>([
     { productName: '', quantity: 1 },
@@ -303,6 +319,11 @@ const AddOrderModal = ({
         return acc + item.quantity * getEffectiveOrderUnitPrice(setting, product);
       }, 0)
       .toFixed(2)
+  );
+
+  const totalUnitsInModal = items.reduce(
+    (acc, item) => acc + (item.productName && !isNaN(item.quantity) && item.quantity > 0 ? item.quantity : 0),
+    0
   );
 
   const handleSave = () => {
@@ -382,7 +403,9 @@ const AddOrderModal = ({
           {validProducts.length === 0 ? (
             <div className="p-4 bg-red-50 border border-red-200 rounded-lg text-center">
               <p className="text-xs font-medium text-red-700">
-                Este cliente não possui produtos com preços cadastrados.
+                {hideValues
+                  ? 'Este cliente não possui produtos habilitados para lançamento.'
+                  : 'Este cliente não possui produtos com preços cadastrados.'}
               </p>
             </div>
           ) : (
@@ -411,14 +434,17 @@ const AddOrderModal = ({
                     </select>
                     <input
                       type="number"
+                      min={1}
                       value={isNaN(item.quantity) ? '' : item.quantity}
                       placeholder="1"
                       onChange={(e) => handleItemChange(idx, 'quantity', e.target.value)}
-                      className="w-16 bg-white border border-slate-200 rounded-lg px-2 py-2 font-mono tabular-nums text-center text-sm text-slate-900 outline-none focus:border-orange-500"
+                      className="w-20 bg-white border border-slate-200 rounded-lg px-2 py-2 font-mono tabular-nums text-center text-sm text-slate-900 outline-none focus:border-orange-500"
                     />
-                    <span className="w-20 text-right font-mono tabular-nums text-xs font-medium text-slate-700">
-                      {formatBRL((isNaN(item.quantity) ? 0 : item.quantity) * price)}
-                    </span>
+                    {!hideValues && (
+                      <span className="w-20 text-right font-mono tabular-nums text-xs font-medium text-slate-700">
+                        {formatBRL((isNaN(item.quantity) ? 0 : item.quantity) * price)}
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={() => handleRemoveItem(idx)}
@@ -464,10 +490,14 @@ const AddOrderModal = ({
 
               <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 flex justify-between items-center">
                 <span className="text-xs font-medium text-slate-600">
-                  {isDoorSaleMode ? 'Total da Venda' : 'Total do Pedido'}
+                  {hideValues
+                    ? 'Quantidade Total'
+                    : isDoorSaleMode
+                      ? 'Total da Venda'
+                      : 'Total do Pedido'}
                 </span>
                 <span className="text-base font-mono tabular-nums font-semibold text-slate-900">
-                  {formatBRL(itemsTotal)}
+                  {hideValues ? `${totalUnitsInModal} un.` : formatBRL(itemsTotal)}
                 </span>
               </div>
             </>
@@ -495,7 +525,7 @@ interface OrderManagementProps {
   selectedCompany: Company | null;
   products: Product[];
   onSelectCompany: (companyId: string) => void;
-  onAddOrder: (order: Omit<Order, 'id'>) => void;
+  onAddOrder: (order: Omit<Order, 'id'>) => string | void;
   onDeleteOrder: (orderId: string) => void;
   onUpdateOrderSignature?: (
     orderId: string,
@@ -504,6 +534,8 @@ interface OrderManagementProps {
   ) => void;
   isDoorSaleMode?: boolean;
   isManualLaunchMode?: boolean;
+  isRestrictedUser?: boolean;
+  canDeleteLatestOrder?: boolean;
 }
 
 const OrderManagement: React.FC<OrderManagementProps> = ({
@@ -516,6 +548,8 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
   onUpdateOrderSignature,
   isDoorSaleMode = false,
   isManualLaunchMode = false,
+  isRestrictedUser = false,
+  canDeleteLatestOrder = true,
 }) => {
   const [isAdding, setIsAdding] = useState(false);
   const [sigCollection, setSigCollection] = useState<{
@@ -593,7 +627,11 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
     if (company && (isDoorSaleMode || isManualLaunchMode)) {
       const hasValidProducts = company.productSettings?.some((s) => s.buys && s.price > 0);
       if (!hasValidProducts) {
-        setErrorMsg('Este cliente não possui produtos com valores cadastrados para venda.');
+        setErrorMsg(
+          isRestrictedUser
+            ? 'Este cliente não possui produtos habilitados para venda na porta.'
+            : 'Este cliente não possui produtos com valores cadastrados para venda.'
+        );
         onSelectCompany('');
         return;
       }
@@ -604,13 +642,16 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
 
   const handleSaveOrder = (items: Omit<OrderItem, 'id'>[], date: string) => {
     if (items.length === 0) return;
-    onAddOrder({
+    const createdId = onAddOrder({
       date,
       items: items.map((it) => ({ ...it, id: Math.random().toString() })),
       status: 'confirmed',
       isDoorSale: isDoorSaleMode,
     });
     setIsAdding(false);
+    if (createdId && isDoorSaleMode) {
+      setExpandedOrderId(createdId);
+    }
     showSuccess(
       isDoorSaleMode ? 'Venda na porta registrada com sucesso.' : 'Pedido lançado com sucesso.'
     );
@@ -629,6 +670,11 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
       return true;
     }) || [];
 
+  const latestOrderId =
+    baseOrders.length > 0
+      ? [...baseOrders].sort((a, b) => getOrderRecencyScore(b) - getOrderRecencyScore(a))[0].id
+      : null;
+
   const sortedOrders = baseOrders
     .filter((o) => {
       const orderDate = o.date.split('T')[0];
@@ -636,11 +682,20 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
       if (endDate && orderDate > endDate) return false;
       return true;
     })
-    .sort((a, b) => b.date.localeCompare(a.date));
+    .sort((a, b) => {
+      const dateCmp = b.date.localeCompare(a.date);
+      if (dateCmp !== 0) return dateCmp;
+      return getOrderRecencyScore(b) - getOrderRecencyScore(a);
+    });
 
   const filteredTotalValue = sortedOrders.reduce(
     (sum, o) =>
       sum + o.items.reduce((acc, it) => acc + it.quantity * (it.price || 0), 0),
+    0
+  );
+
+  const filteredTotalUnits = sortedOrders.reduce(
+    (sum, o) => sum + o.items.reduce((acc, it) => acc + it.quantity, 0),
     0
   );
 
@@ -654,6 +709,7 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
           onSave={handleSaveOrder}
           onClose={() => setIsAdding(false)}
           isDoorSaleMode={isDoorSaleMode}
+          hideValues={isRestrictedUser}
         />
       )}
       {sigCollection && (
@@ -781,7 +837,9 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
                 <span>{sortedOrders.length} registro(s)</span>
                 <span aria-hidden="true" className="mx-1.5">·</span>
                 <span className="font-semibold text-slate-800">
-                  {formatBRL(filteredTotalValue)}
+                  {isRestrictedUser
+                    ? `${filteredTotalUnits} un.`
+                    : formatBRL(filteredTotalValue)}
                 </span>
               </div>
             )}
@@ -818,6 +876,12 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
                 (acc, it) => acc + it.quantity * (it.price || 0),
                 0
               );
+              const totalOrderUnits = order.items.reduce((acc, it) => acc + it.quantity, 0);
+              const canDeleteThisOrder = isRestrictedUser
+                ? canDeleteLatestOrder && order.id === latestOrderId
+                : true;
+              const signedCount =
+                (order.sellerSignature ? 1 : 0) + (order.buyerSignature ? 1 : 0);
 
               return (
                 <div key={order.id}>
@@ -837,25 +901,46 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
                       </span>
                       <span className="text-xs text-slate-500">
                         {order.items.length} item(ns)
+                        {isRestrictedUser ? ` · ${totalOrderUnits} un.` : ''}
                         {order.isDoorSale ? ' · Venda na Porta' : ''}
                       </span>
                     </div>
 
                     <div className="flex items-center gap-3 shrink-0">
-                      <span className="text-sm font-mono tabular-nums font-semibold text-slate-900">
-                        {formatBRL(totalOrder)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDeleteOrder(order.id);
-                        }}
-                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                        title="Excluir registro"
-                      >
-                        <TrashIcon className="h-4 w-4" />
-                      </button>
+                      {!isRestrictedUser ? (
+                        <span className="text-sm font-mono tabular-nums font-semibold text-slate-900">
+                          {formatBRL(totalOrder)}
+                        </span>
+                      ) : (
+                        <span
+                          className={`text-xs font-medium ${
+                            signedCount === 2 ? 'text-emerald-700' : 'text-slate-500'
+                          }`}
+                        >
+                          {signedCount === 2
+                            ? 'Assinado'
+                            : signedCount === 1
+                              ? '1/2 assinaturas'
+                              : 'Sem assinatura'}
+                        </span>
+                      )}
+                      {canDeleteThisOrder && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteOrder(order.id);
+                          }}
+                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                          title={
+                            isRestrictedUser
+                              ? 'Excluir último pedido'
+                              : 'Excluir registro'
+                          }
+                        >
+                          <TrashIcon className="h-4 w-4" />
+                        </button>
+                      )}
                       <svg
                         className={`w-4 h-4 text-slate-400 transition-transform duration-150 ${
                           isExpanded ? 'rotate-180' : ''
@@ -909,24 +994,39 @@ const OrderManagement: React.FC<OrderManagementProps> = ({
                                       <span className="font-medium text-slate-800">
                                         {it.productName}
                                       </span>
-                                      <span className="text-xs font-mono tabular-nums text-slate-400">
-                                        {isByWeight ? (
-                                          <>
+                                      {!isRestrictedUser ? (
+                                        <span className="text-xs font-mono tabular-nums text-slate-400">
+                                          {isByWeight ? (
+                                            <>
+                                              (
+                                              {totalKg.toLocaleString('pt-BR', {
+                                                minimumFractionDigits: 3,
+                                                maximumFractionDigits: 3,
+                                              })}{' '}
+                                              kg · {formatBRL(displayPrice)}/kg)
+                                            </>
+                                          ) : (
+                                            <>({formatBRL(displayPrice)}/un)</>
+                                          )}
+                                        </span>
+                                      ) : (
+                                        isByWeight && (
+                                          <span className="text-xs font-mono tabular-nums text-slate-400">
                                             (
                                             {totalKg.toLocaleString('pt-BR', {
                                               minimumFractionDigits: 3,
                                               maximumFractionDigits: 3,
                                             })}{' '}
-                                            kg · {formatBRL(displayPrice)}/kg)
-                                          </>
-                                        ) : (
-                                          <>({formatBRL(displayPrice)}/un)</>
-                                        )}
-                                      </span>
+                                            kg)
+                                          </span>
+                                        )
+                                      )}
                                     </div>
-                                    <span className="font-mono tabular-nums font-medium text-slate-900">
-                                      {formatBRL(it.quantity * (it.price || 0))}
-                                    </span>
+                                    {!isRestrictedUser && (
+                                      <span className="font-mono tabular-nums font-medium text-slate-900">
+                                        {formatBRL(it.quantity * (it.price || 0))}
+                                      </span>
+                                    )}
                                   </div>
                                 );
                               })}

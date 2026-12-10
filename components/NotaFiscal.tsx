@@ -39,11 +39,14 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>('');
   const [startDate, setStartDate] = useState<string>(() => getTodayLocal());
   const [endDate, setEndDate] = useState<string>(() => getTodayLocal());
+  const [cfop, setCfop] = useState<string>('5102');
   const [additionalInfo, setAdditionalInfo] = useState<string>('');
   const [generatedXml, setGeneratedXml] = useState<string | null>(null);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const normalizedCfop = cfop.replace(/\D/g, '').slice(0, 4);
 
   const selectedCompany = companies.find((c) => c.id === selectedCompanyId);
 
@@ -60,8 +63,10 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
 
   const consolidatedItems = useMemo(() => {
     if (!selectedCompany || matchingOrders.length === 0) return [];
-    return buildNFeItems(selectedCompany, matchingOrders, products);
-  }, [selectedCompany, matchingOrders, products]);
+    return buildNFeItems(selectedCompany, matchingOrders, products, {
+      cfop: normalizedCfop || '5102',
+    });
+  }, [selectedCompany, matchingOrders, products, normalizedCfop]);
 
   const totalNFeValue = useMemo(
     () => consolidatedItems.reduce((sum, item) => sum + item.total, 0),
@@ -101,6 +106,11 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
       return;
     }
 
+    if (!/^\d{4}$/.test(normalizedCfop)) {
+      setErrorMessage('Informe um CFOP válido com 4 dígitos para emitir a NF-e.');
+      return;
+    }
+
     if (matchingOrders.length === 0) {
       setErrorMessage('Nenhum pedido confirmado encontrado para este cliente no período.');
       return;
@@ -123,7 +133,7 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
       products,
       nextNF,
       serie,
-      { additionalInfo }
+      { additionalInfo, cfop: normalizedCfop }
     );
     setGeneratedXml(xml);
     setIsConfirmModalOpen(false);
@@ -206,17 +216,48 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
           </div>
         </div>
 
-        <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1.5">
-            Informações Complementares (opcional)
-          </label>
-          <input
-            type="text"
-            value={additionalInfo}
-            onChange={(e) => setAdditionalInfo(e.target.value)}
-            placeholder="Ex: Setorial 1 - 2a quinz."
-            className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15"
-          />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              CFOP da NF-e
+            </label>
+            <input
+              type="text"
+              inputMode="numeric"
+              list="nf-cfop-presets"
+              maxLength={4}
+              value={cfop}
+              onChange={(e) => {
+                setCfop(e.target.value.replace(/\D/g, '').slice(0, 4));
+                setGeneratedXml(null);
+              }}
+              placeholder="5102"
+              className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-lg text-sm font-mono font-semibold text-slate-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15"
+            />
+            <datalist id="nf-cfop-presets">
+              <option value="5101">5101 — Venda de produção do estabelecimento</option>
+              <option value="5102">5102 — Venda de mercadoria adquirida ou recebida</option>
+              <option value="5405">5405 — Venda de mercadoria com substituição tributária</option>
+              <option value="5910">5910 — Remessa em bonificação, doação ou brinde</option>
+              <option value="6101">6101 — Venda de produção (interestadual)</option>
+              <option value="6102">6102 — Venda de mercadoria (interestadual)</option>
+            </datalist>
+            <p className="text-[11px] text-slate-500 mt-1">
+              Definido por nota fiscal (ex: 5101, 5102, 5405).
+            </p>
+          </div>
+          <div className="md:col-span-2">
+            <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              Informações Complementares (opcional)
+            </label>
+            <input
+              type="text"
+              value={additionalInfo}
+              onChange={(e) => setAdditionalInfo(e.target.value)}
+              placeholder="Ex: Setorial 1 - 2a quinz."
+              className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15"
+            />
+          </div>
         </div>
 
         {/* Numeração */}
@@ -261,7 +302,11 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
                   Itens Consolidados para a NF-e
                 </span>
                 <span className="text-[11px] text-slate-500">
-                  Cobrança em UN ou KG aplicada automaticamente pela Tabela de Preços do cliente
+                  CFOP{' '}
+                  <strong className="font-mono text-slate-700">
+                    {normalizedCfop || '----'}
+                  </strong>{' '}
+                  · Cobrança em UN ou KG aplicada automaticamente pela Tabela de Preços do cliente
                 </span>
               </div>
               <span className="text-xs font-mono tabular-nums font-bold text-slate-900">
@@ -422,7 +467,7 @@ const NotaFiscal: React.FC<NotaFiscalProps> = ({
                       Conferência de Emissão — NF-e nº {settings.nextNF || 1}
                     </h3>
                     <p className="text-xs text-slate-500 truncate">
-                      Série 1 · {selectedCompany.name} ·{' '}
+                      Série 1 · CFOP <span className="font-mono font-semibold text-slate-700">{normalizedCfop}</span> · {selectedCompany.name} ·{' '}
                       <span className="font-mono">
                         {selectedCompany.type === 'PJ'
                           ? selectedCompany.cnpj

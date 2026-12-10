@@ -13,11 +13,13 @@ import {
   UserPlusIcon,
   TrashIcon,
   PlusIcon,
+  PencilIcon,
   CheckCircleIcon,
   ExclamationCircleIcon,
 } from './Icons';
 import { maskCNPJ, maskPhone, maskCEP } from '../src/lib/masks';
 import { validateCNPJ } from '../src/lib/validations';
+import { createPasswordHash, normalizeUsername } from '../src/lib/auth';
 
 interface ProfileSettingsModalProps {
   isOpen: boolean;
@@ -25,7 +27,9 @@ interface ProfileSettingsModalProps {
   settings: SystemSettings;
   onUpdateSettings: (settings: SystemSettings) => void;
   users: User[];
+  currentUserId?: string;
   onAddUser: (user: Omit<User, 'id' | 'createdAt'>) => void;
+  onUpdateUser?: (user: User) => void;
   onDeleteUser: (userId: string) => void;
 }
 
@@ -35,12 +39,28 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   settings,
   onUpdateSettings,
   users,
+  currentUserId,
   onAddUser,
+  onUpdateUser,
   onDeleteUser,
 }) => {
   const [activeTab, setActiveTab] = useState<'profile' | 'users'>('profile');
   const [localSettings, setLocalSettings] = useState<SystemSettings>(settings);
-  const [newUser, setNewUser] = useState({ name: '', email: '', role: 'user' as 'admin' | 'user' });
+  const [newUser, setNewUser] = useState({
+    name: '',
+    username: '',
+    email: '',
+    password: '',
+    role: 'user' as 'admin' | 'user',
+  });
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [editUserForm, setEditUserForm] = useState({
+    name: '',
+    username: '',
+    email: '',
+    password: '',
+    role: 'user' as 'admin' | 'user',
+  });
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isConsultingCnpj, setIsConsultingCnpj] = useState(false);
@@ -176,10 +196,99 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
 
   const handleAddUserSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newUser.name || !newUser.email) return;
-    onAddUser(newUser);
-    setNewUser({ name: '', email: '', role: 'user' });
+    const cleanName = newUser.name.trim();
+    const cleanUsername = normalizeUsername(newUser.username);
+    const cleanEmail = newUser.email.trim().toLowerCase();
+
+    if (!cleanName || !cleanUsername) {
+      setErrorMessage('Informe o nome e o usuário de login.');
+      return;
+    }
+    if (newUser.password.length < 4) {
+      setErrorMessage('A senha deve ter pelo menos 4 caracteres.');
+      return;
+    }
+
+    const duplicate = users.some(
+      (u) =>
+        u.username.toLowerCase() === cleanUsername ||
+        (cleanEmail && u.email.toLowerCase() === cleanEmail)
+    );
+    if (duplicate) {
+      setErrorMessage('Já existe uma conta cadastrada com este usuário ou e-mail.');
+      return;
+    }
+
+    onAddUser({
+      name: cleanName,
+      username: cleanUsername,
+      email: cleanEmail || `${cleanUsername}@engenhodopao.com`,
+      role: newUser.role,
+      passwordHash: createPasswordHash(newUser.password),
+    });
+    setNewUser({ name: '', username: '', email: '', password: '', role: 'user' });
+    setErrorMessage(null);
     showSuccess('Usuário criado com sucesso.');
+  };
+
+  const startEditUser = (user: User) => {
+    setEditingUserId(user.id);
+    setEditUserForm({
+      name: user.name,
+      username: user.username,
+      email: user.email,
+      password: '',
+      role: user.role,
+    });
+    setErrorMessage(null);
+  };
+
+  const handleSaveEditUser = (user: User) => {
+    if (!onUpdateUser) return;
+    const cleanName = editUserForm.name.trim();
+    const cleanUsername = normalizeUsername(editUserForm.username);
+    const cleanEmail = editUserForm.email.trim().toLowerCase();
+
+    if (!cleanName || !cleanUsername) {
+      setErrorMessage('Informe o nome e o usuário de login.');
+      return;
+    }
+
+    if (editUserForm.password && editUserForm.password.length < 4) {
+      setErrorMessage('A nova senha deve ter pelo menos 4 caracteres.');
+      return;
+    }
+
+    const adminCount = users.filter((u) => u.role === 'admin').length;
+    if (user.role === 'admin' && editUserForm.role !== 'admin' && adminCount <= 1) {
+      setErrorMessage('É necessário manter pelo menos um administrador ativo no sistema.');
+      return;
+    }
+
+    const duplicate = users.some(
+      (u) =>
+        u.id !== user.id &&
+        (u.username.toLowerCase() === cleanUsername ||
+          (cleanEmail && u.email.toLowerCase() === cleanEmail))
+    );
+    if (duplicate) {
+      setErrorMessage('Já existe outra conta usando este usuário ou e-mail.');
+      return;
+    }
+
+    onUpdateUser({
+      ...user,
+      name: cleanName,
+      username: cleanUsername,
+      email: cleanEmail || `${cleanUsername}@engenhodopao.com`,
+      role: editUserForm.role,
+      passwordHash: editUserForm.password
+        ? createPasswordHash(editUserForm.password)
+        : user.passwordHash,
+    });
+    setEditingUserId(null);
+    setErrorMessage(null);
+    showSuccess('Conta atualizada com sucesso.');
   };
 
   return createPortal(
@@ -469,47 +578,65 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
             </form>
           ) : (
             <div className="space-y-6">
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200/80">
-                <h4 className="text-xs font-semibold text-slate-700 mb-3 flex items-center gap-2">
+              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200/80 space-y-3">
+                <h4 className="text-xs font-semibold text-slate-700 flex items-center gap-2">
                   <UserPlusIcon className="h-4 w-4 text-orange-600" />
                   Nova Conta de Acesso
                 </h4>
-                <form
-                  onSubmit={handleAddUserSubmit}
-                  className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
-                >
-                  <div className="md:col-span-4">
+                <form onSubmit={handleAddUserSubmit} className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <Input
                       label="Nome"
+                      placeholder="Ex: João Silva"
                       value={newUser.name}
                       onChange={(e) => setNewUser({ ...newUser, name: e.target.value })}
                       required
                     />
-                  </div>
-                  <div className="md:col-span-4">
                     <Input
-                      label="E-mail"
-                      type="email"
-                      value={newUser.email}
-                      onChange={(e) => setNewUser({ ...newUser, email: e.target.value })}
+                      label="Usuário (login)"
+                      placeholder="Ex: joao"
+                      value={newUser.username}
+                      onChange={(e) => setNewUser({ ...newUser, username: e.target.value })}
                       required
                     />
                   </div>
-                  <div className="md:col-span-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                    <Input
+                      label="Senha"
+                      type="password"
+                      placeholder="Mín. 4 caracteres"
+                      value={newUser.password}
+                      onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
+                      required
+                    />
+                    <Input
+                      label="E-mail (opcional)"
+                      type="email"
+                      placeholder="joao@padaria.com"
+                      value={newUser.email}
+                      onChange={(e) => setNewUser({ ...newUser, email: e.target.value })}
+                    />
                     <Select
-                      label="Perfil"
+                      label="Permissão"
                       value={newUser.role}
                       onChange={(e) =>
                         setNewUser({ ...newUser, role: e.target.value as 'admin' | 'user' })
                       }
                     >
-                      <option value="user">Usuário</option>
-                      <option value="admin">Administrador</option>
+                      <option value="user">Usuário (Venda na Porta)</option>
+                      <option value="admin">Administrador (Total)</option>
                     </Select>
                   </div>
-                  <div className="md:col-span-1 flex justify-end">
-                    <Button type="submit" className="w-full px-3 py-2.5" title="Adicionar conta">
+
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                    <p className="text-[11px] text-slate-500">
+                      {newUser.role === 'user'
+                        ? 'Usuário: acessa apenas Venda na Porta, sem ver valores, pode lançar quantidades, assinar e excluir só o último pedido.'
+                        : 'Administrador: acesso completo a cadastros, financeiro, produção, notas fiscais e relatórios.'}
+                    </p>
+                    <Button type="submit" className="shrink-0">
                       <PlusIcon className="h-4 w-4" />
+                      Adicionar Conta
                     </Button>
                   </div>
                 </form>
@@ -520,38 +647,131 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                   Contas Ativas ({users.length})
                 </h4>
                 <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
-                  {users.map((user) => (
-                    <div
-                      key={user.id}
-                      className="px-4 py-3 bg-white flex justify-between items-center hover:bg-slate-50/70 transition-colors"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <Avatar name={user.name} size="sm" />
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-slate-900 truncate">
-                            {user.name}
-                          </p>
-                          <p className="text-xs text-slate-500 truncate">
-                            {user.email}
-                            <span aria-hidden="true" className="mx-1.5">
-                              ·
-                            </span>
-                            <span>{user.role === 'admin' ? 'Administrador' : 'Operador'}</span>
-                          </p>
-                        </div>
+                  {users.map((user) => {
+                    const isEditing = editingUserId === user.id;
+                    const adminCount = users.filter((u) => u.role === 'admin').length;
+                    const canDelete =
+                      user.id !== currentUserId &&
+                      !(user.role === 'admin' && adminCount <= 1);
+
+                    return (
+                      <div key={user.id} className="px-4 py-3 bg-white">
+                        {isEditing ? (
+                          <div className="space-y-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <Input
+                                label="Nome"
+                                value={editUserForm.name}
+                                onChange={(e) =>
+                                  setEditUserForm({ ...editUserForm, name: e.target.value })
+                                }
+                              />
+                              <Input
+                                label="Usuário (login)"
+                                value={editUserForm.username}
+                                onChange={(e) =>
+                                  setEditUserForm({ ...editUserForm, username: e.target.value })
+                                }
+                              />
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                              <Input
+                                label="Nova senha (opcional)"
+                                type="password"
+                                placeholder="Manter atual"
+                                value={editUserForm.password}
+                                onChange={(e) =>
+                                  setEditUserForm({ ...editUserForm, password: e.target.value })
+                                }
+                              />
+                              <Input
+                                label="E-mail"
+                                type="email"
+                                value={editUserForm.email}
+                                onChange={(e) =>
+                                  setEditUserForm({ ...editUserForm, email: e.target.value })
+                                }
+                              />
+                              <Select
+                                label="Permissão"
+                                value={editUserForm.role}
+                                onChange={(e) =>
+                                  setEditUserForm({
+                                    ...editUserForm,
+                                    role: e.target.value as 'admin' | 'user',
+                                  })
+                                }
+                              >
+                                <option value="user">Usuário (Venda na Porta)</option>
+                                <option value="admin">Administrador (Total)</option>
+                              </Select>
+                            </div>
+                            <div className="flex justify-end gap-2">
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() => setEditingUserId(null)}
+                              >
+                                Cancelar
+                              </Button>
+                              <Button type="button" onClick={() => handleSaveEditUser(user)}>
+                                Salvar
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex justify-between items-center gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <Avatar name={user.name} size="sm" />
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium text-slate-900 truncate">
+                                  {user.name}
+                                  {user.id === currentUserId && (
+                                    <span className="ml-1.5 text-[11px] font-normal text-orange-600">
+                                      (você)
+                                    </span>
+                                  )}
+                                </p>
+                                <p className="text-xs text-slate-500 truncate">
+                                  <span className="font-mono text-slate-700">{user.username}</span>
+                                  <span aria-hidden="true" className="mx-1.5">
+                                    ·
+                                  </span>
+                                  <span>
+                                    {user.role === 'admin'
+                                      ? 'Administrador'
+                                      : 'Usuário · Venda na Porta'}
+                                  </span>
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {onUpdateUser && (
+                                <button
+                                  type="button"
+                                  onClick={() => startEditUser(user)}
+                                  className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                                  title="Editar conta ou alterar senha"
+                                >
+                                  <PencilIcon className="h-4 w-4" />
+                                </button>
+                              )}
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteUser(user.id)}
+                                  className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                                  title="Excluir conta"
+                                >
+                                  <TrashIcon className="h-4 w-4" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
                       </div>
-                      {user.email !== 'admin@engenhodopao.com' && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteUser(user.id)}
-                          className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                          title="Excluir conta"
-                        >
-                          <TrashIcon className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>
