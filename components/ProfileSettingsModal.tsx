@@ -61,12 +61,13 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
     password: '',
     role: 'user' as 'admin' | 'user',
   });
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isConsultingCnpj, setIsConsultingCnpj] = useState(false);
   const [isCnpjValid, setIsCnpjValid] = useState<boolean | null>(null);
   const [cnpjFeedback, setCnpjFeedback] = useState<string | null>(null);
   const [isLoadingCep, setIsLoadingCep] = useState(false);
+
+  const [successPopup, setSuccessPopup] = useState<{ id: number; message: string } | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -79,16 +80,16 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setErrorMessage(null);
-      setSuccessMessage(null);
+      setSuccessPopup(null);
       setCnpjFeedback(null);
     }
   }, [isOpen]);
 
-  if (!isOpen) return null;
-
   const showSuccess = (msg: string) => {
-    setSuccessMessage(msg);
+    setSuccessPopup({ id: Date.now(), message: msg });
   };
+
+  if (!isOpen && !successPopup && !errorMessage) return null;
 
   const handleCnpjChange = (value: string) => {
     const masked = maskCNPJ(value);
@@ -291,13 +292,25 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
     showSuccess('Conta atualizada com sucesso.');
   };
 
-  return createPortal(
-    <div
-      className="fixed inset-0 bg-slate-900/50 z-[100] flex items-center justify-center p-4 backdrop-blur-[2px] animate-fade-in"
-      role="dialog"
-      aria-modal="true"
-      onClick={onClose}
-    >
+  const handleDeleteUserClick = (user: User) => {
+    onDeleteUser(user.id);
+    if (editingUserId === user.id) {
+      setEditingUserId(null);
+    }
+    setErrorMessage(null);
+    showSuccess(`Conta "${user.name}" removida com sucesso.`);
+  };
+
+  return (
+    <>
+      {isOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 bg-slate-900/50 z-[100] flex items-center justify-center p-4 backdrop-blur-[2px] animate-fade-in"
+            role="dialog"
+            aria-modal="true"
+            onClick={onClose}
+          >
       <div
         className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
         onClick={(e) => e.stopPropagation()}
@@ -360,17 +373,6 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
 
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-6">
-          <SaveSuccessPopup
-            message={successMessage}
-            onClose={() => setSuccessMessage(null)}
-          />
-
-          <SaveSuccessPopup
-            variant="error"
-            title="Verifique os dados"
-            message={errorMessage}
-            onClose={() => setErrorMessage(null)}
-          />
 
           {cnpjFeedback && !errorMessage && (
             <div className="mb-4 px-4 py-2.5 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2 text-xs font-medium text-emerald-700">
@@ -657,7 +659,13 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                     return (
                       <div key={user.id} className="px-4 py-3 bg-white">
                         {isEditing ? (
-                          <div className="space-y-3">
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              handleSaveEditUser(user);
+                            }}
+                            className="space-y-3"
+                          >
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <Input
                                 label="Nome"
@@ -714,11 +722,9 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                               >
                                 Cancelar
                               </Button>
-                              <Button type="button" onClick={() => handleSaveEditUser(user)}>
-                                Salvar
-                              </Button>
+                              <Button type="submit">Salvar</Button>
                             </div>
-                          </div>
+                          </form>
                         ) : (
                           <div className="flex justify-between items-center gap-3">
                             <div className="flex items-center gap-3 min-w-0">
@@ -759,7 +765,7 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                               {canDelete && (
                                 <button
                                   type="button"
-                                  onClick={() => onDeleteUser(user.id)}
+                                  onClick={() => handleDeleteUserClick(user)}
                                   className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
                                   title="Excluir conta"
                                 >
@@ -778,8 +784,23 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
           )}
         </div>
       </div>
-    </div>,
-    document.body
+          </div>,
+          document.body
+        )}
+
+      <SaveSuccessPopup
+        key={successPopup?.id ?? 'success-idle'}
+        message={successPopup?.message ?? null}
+        onClose={() => setSuccessPopup(null)}
+      />
+
+      <SaveSuccessPopup
+        variant="error"
+        title="Verifique os dados"
+        message={errorMessage}
+        onClose={() => setErrorMessage(null)}
+      />
+    </>
   );
 };
 

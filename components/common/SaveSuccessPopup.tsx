@@ -31,14 +31,20 @@ const SaveSuccessPopup: React.FC<SaveSuccessPopupProps> = ({
     }, effectiveDuration);
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
       if (e.key === 'Escape' || e.key === 'Enter') {
         onClose();
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
+    // Defer keydown binding so the Enter key that submitted a form never dismisses this popup on the same tick
+    const keyBindTimer = window.setTimeout(() => {
+      window.addEventListener('keydown', handleKeyDown);
+    }, 180);
+
     return () => {
       window.clearTimeout(timer);
+      window.clearTimeout(keyBindTimer);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [message, effectiveDuration, onClose]);
@@ -47,7 +53,7 @@ const SaveSuccessPopup: React.FC<SaveSuccessPopupProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[120] bg-slate-900/35 backdrop-blur-[2px] flex items-center justify-center p-4 animate-fade-in no-print"
+      className="fixed inset-0 z-[150] bg-slate-900/35 backdrop-blur-[2px] flex items-center justify-center p-4 animate-fade-in no-print"
       role={isError ? 'alertdialog' : 'status'}
       aria-live={isError ? 'assertive' : 'polite'}
       onClick={onClose}
